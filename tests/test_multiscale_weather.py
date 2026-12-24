@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 from samy_wgen.model import Site, fit_weather
-from samy_wgen.model.climatology import DewpointTransform, lookup
+from samy_wgen.model.climatology import QuantileTransform, lookup
 from samy_wgen.model.hourly import _hourly_coefficients, _hourly_stability, daily_drivers
 from samy_wgen.model.observations import _screen, hourly_index, prepare_observations
 from samy_wgen.model.regimes import Regimes, _segments
@@ -15,18 +15,21 @@ from samy_wgen.utils.solar_latent import solar_geometry
 SITE = Site(25.76, -80.19, 2, 17)
 
 
-def test_dewpoint_roundtrip_preserves_leap_day_and_both_skews():
+def test_lookup_interpolates_leap_day_and_transform_roundtrip():
     index = pd.date_range("2024-02-28", periods=72, freq="h")
     center = np.zeros((365, 24, 1))
     center[59] = 4
     np.testing.assert_array_equal(lookup(center, index)[24:48], np.full((24, 1), 2))
-    unit = np.ones_like(center)
-    values = np.linspace(-70, 35, len(index))
-    for shape in (-0.5, 0.5):
-        transform = DewpointTransform(center, 2 * unit, shape * unit, 0.3 * unit, unit)
-        encoded = transform.forward(values, index)
-        np.testing.assert_allclose(transform.inverse(encoded, index), values, atol=1e-12)
-        assert (encoded < transform.forward(values + 0.1, index)).all()
+    # A strictly monotone hand-built transform must roundtrip exactly across the
+    # leap-day boundary and stay monotone in its input.
+    nodes = np.empty((365, 24, 23))
+    nodes[:] = np.linspace(-3, 3, 23) + 0.05 * (np.arange(365) / 365)[:, None, None]
+    slopes = np.ones((365, 24, 2))
+    transform = QuantileTransform(nodes, slopes)
+    values = np.linspace(-4, 4, len(index))
+    encoded = transform.forward(values, index)
+    np.testing.assert_allclose(transform.inverse(encoded, index), values, atol=1e-10)
+    assert (encoded[1:] > encoded[:-1]).all()
 
 
 def test_preparation_rejects_missing_rows_and_wrong_pressure_units():
@@ -121,8 +124,34 @@ def test_fit_and_reload_from_hourly_observations(tmp_path):
     np.testing.assert_allclose(first.GHI, first.DHI + first.DNI * cos, atol=1e-10)
 
 
+@pytest.mark.slow
+def test_qa_report_is_gated_by_debug_flag():
+    observations = _observations()
+    plain = fit_weather(observations, SITE)
+    assert plain.diagnostics["qa"] is None
+    detailed = fit_weather(observations, SITE, debug=True)
+    qa = detailed.diagnostics["qa"]
+    assert set(qa) == {"latent", "latent_alarms", "exceedance"}
+    assert 0.8 < qa["latent"]["DJF"]["temp"]["std"] < 1.2
+    assert 0.8 < qa["latent"]["DJF"]["dewpoint"]["std"] < 1.2
+    assert isinstance(qa["latent_alarms"], list)
+    assert set(qa["exceedance"]["DJF"]) == {
+        "temp_above",
+        "temp_below",
+        "dewpoint_above",
+        "dewpoint_below",
+    }
+
+
 def test_model_schema_checked_before_loading_parameters(tmp_path):
     path = tmp_path / "unknown.npz"
     np.savez(path, metadata='{"format":"multiscale-weather","schema":999}')
+    with pytest.raises(ValueError, match="Unsupported weather model"):
+        load_model(path)
+
+
+def test_legacy_schema_1_archive_is_rejected(tmp_path):
+    path = tmp_path / "legacy.npz"
+    np.savez(path, metadata='{"format":"multiscale-weather","schema":1}')
     with pytest.raises(ValueError, match="Unsupported weather model"):
         load_model(path)

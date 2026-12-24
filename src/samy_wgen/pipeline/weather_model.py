@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from samy_wgen.model import ClimateReference, FittedWeather, Site
-from samy_wgen.model.climatology import Climatology, DewpointTransform
+from samy_wgen.model.climatology import Climatology, QuantileTransform
 from samy_wgen.model.generator import Dynamics
 from samy_wgen.model.regimes import Regimes
 from samy_wgen.model.regression import Regression
@@ -24,7 +24,7 @@ def save_model(
     dynamics = model.dynamics
     metadata = dict(
         format="multiscale-weather",
-        schema=1,
+        schema=2,
         observations_sha256=observations_sha256,
         site=asdict(dynamics.site),
         baseline=model.baseline,
@@ -41,7 +41,11 @@ def save_model(
     for name, climate in (("daily", dynamics.daily_climate), ("hourly", dynamics.hourly_climate)):
         arrays[f"{name}_mean"] = climate.mean
         arrays[f"{name}_std"] = climate.std
-        arrays.update({f"{name}_dewpoint_{k}": v for k, v in vars(climate.dewpoint).items()})
+        arrays[f"{name}_temperature_nodes"] = climate.temperature.nodes
+        arrays[f"{name}_temperature_slopes"] = climate.temperature.slopes
+        arrays[f"{name}_dewpoint_nodes"] = climate.dewpoint.nodes
+        arrays[f"{name}_dewpoint_slopes"] = climate.dewpoint.slopes
+        arrays[f"{name}_dewpoint_column"] = np.array(climate.dewpoint_column)
     if include_reference:
         reference = ClimateReference.from_model(model)
         arrays["toa_cap"] = reference.toa_cap
@@ -56,7 +60,7 @@ def load_model(path: Path) -> tuple[FittedWeather, ClimateReference | None]:
     """Load a model without loading raw observations or executable Python objects."""
     with np.load(path, allow_pickle=False) as archive:
         meta = json.loads(str(archive["metadata"]))
-        if meta.get("format") != "multiscale-weather" or meta.get("schema") != 1:
+        if meta.get("format") != "multiscale-weather" or meta.get("schema") != 2:
             raise ValueError("Unsupported weather model archive")
         arrays = {k: archive[k] for k in archive.files if k != "metadata"}
     if any(not np.isfinite(a).all() for a in arrays.values()):
@@ -69,7 +73,11 @@ def load_model(path: Path) -> tuple[FittedWeather, ClimateReference | None]:
         return Climatology(
             arrays[f"{name}_mean"],
             arrays[f"{name}_std"],
-            DewpointTransform(**group(f"{name}_dewpoint_")),
+            QuantileTransform(
+                arrays[f"{name}_temperature_nodes"], arrays[f"{name}_temperature_slopes"]
+            ),
+            QuantileTransform(arrays[f"{name}_dewpoint_nodes"], arrays[f"{name}_dewpoint_slopes"]),
+            int(arrays[f"{name}_dewpoint_column"]),
         )
 
     def regression(name):

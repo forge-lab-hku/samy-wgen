@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 from scipy.special import log_ndtr, ndtri_exp
 
-from .climatology import Climatology, DewpointTransform
+from .climatology import Climatology, pit_forward_scalar, pit_inverse_scalar
 from .regimes import Regimes
 from .regression import Regression, consecutive_pairs, covariance, stability, truncated_regression
 
@@ -177,7 +177,7 @@ def simulate_hourly(
     sd: np.ndarray,
     cos: np.ndarray,
     draws: tuple[np.ndarray, np.ndarray, np.ndarray],
-    dewpoint: DewpointTransform,
+    climate: Climatology,
     index: pd.DatetimeIndex,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Use a bounded wind state and a solar proxy during darkness."""
@@ -194,11 +194,14 @@ def simulate_hourly(
     floor = -mu[:, 2] / sd[:, 2]
     noise, logu, proxy = draws
 
-    c_td, sc_td, sh_td, um_td, us_td = dewpoint.at(index)
+    temp_nodes, temp_slopes = climate.temperature._at(index)
+    td_nodes, td_slopes = climate.dewpoint._at(index)
     mu0 = mu[:, 0]
     sd0 = sd[:, 0]
     mu2 = mu[:, 2]
     sd2 = sd[:, 2]
+    mu3 = mu[:, 3]
+    sd3 = sd[:, 3]
     dark = cos <= 0.0
 
     for i in range(n):
@@ -207,10 +210,9 @@ def simulate_hourly(
         L = chol[s, i % 24]
         m = b[0] + prev @ b[1:7] + u[i] @ b[7:]
         e = noise[i].copy()
-        t_phys = mu0[i] + sd0[i] * (m[0] + L[0, 0] * e[0])
-        z0_up = (t_phys - c_td[i]) / sc_td[i]
-        u_up = z0_up + sh_td[i] * ((z0_up * z0_up + 1.0) ** 0.5 - 1.0)
-        upper = (u_up - um_td[i]) / us_td[i]
+        z_t = pit_inverse_scalar(m[0] + L[0, 0] * e[0], temp_nodes[i], temp_slopes[i])
+        t_phys = mu0[i] + sd0[i] * z_t
+        upper = pit_forward_scalar((t_phys - mu3[i]) / sd3[i], td_nodes[i], td_slopes[i])
         bound = (upper - m[3] - L[1, 0] * e[0]) / L[1, 1]
         e[1] = min(float(ndtri_exp(logu[i] + log_ndtr(bound))), float(bound))
         zi = m

@@ -7,6 +7,8 @@ from scipy.optimize import minimize
 from scipy.special import softmax
 from statsmodels.tsa.regime_switching.markov_autoregression import MarkovAutoregression
 
+from .regression import consecutive_pairs
+
 
 @dataclass(frozen=True)
 class Regimes:
@@ -90,10 +92,34 @@ def _optimize(models, count: int, rng: np.random.Generator) -> list[Regimes]:
     return [Regimes.from_parameters(r.x, count) for r in sorted(attempts, key=lambda r: r.fun)]
 
 
+def _single_regime(driver: np.ndarray) -> tuple[Regimes, np.ndarray]:
+    """Fall back to a single-state autoregression for fragmented, strongly seasonal records."""
+    ii = consecutive_pairs(np.isfinite(driver))
+    x = driver[ii]
+    x_lag = driver[ii - 1]
+    mean = float(x.mean())
+    centered = x - mean
+    lag_centered = x_lag - mean
+    persistence = float((centered @ lag_centered) / max(1e-12, lag_centered @ lag_centered))
+    persistence = float(np.clip(persistence, -0.995, 0.995))
+    residual = centered - persistence * lag_centered
+    scale = float(np.sqrt(max(1e-6, (residual @ residual) / max(1, len(residual)))))
+    fit = Regimes(
+        transition=np.ones((1, 1)),
+        stationary=np.ones(1),
+        mean=np.array([mean]),
+        persistence=np.array([persistence]),
+        scale=np.array([scale]),
+    )
+    weights = np.zeros((len(driver), 1))
+    weights[np.isfinite(driver)] = 1.0
+    return fit, weights
+
+
 def fit_regimes(
     driver: np.ndarray, months: np.ndarray, valid_hours: np.ndarray, rng: np.random.Generator
 ) -> tuple[Regimes, np.ndarray]:
-    """Fit shared parameters over contiguous runs, falling back to two states."""
+    """Fit shared parameters over contiguous runs, falling back to a single state."""
     segments = _segments(driver)
     pairs = (valid_hours & np.r_[False, valid_hours[:-1]]).reshape(-1, 24)
     if sum(s.stop - s.start for s in segments) < 100 or pairs.sum(0).min() < 60:
@@ -123,4 +149,4 @@ def fit_regimes(
                 and np.ptp(occupancy, axis=0).max() < 0.9
             ):
                 return fit, weights
-    raise ValueError("No converged regime fit with sufficient occupancy and transitions")
+    return _single_regime(driver)

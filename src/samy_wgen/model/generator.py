@@ -13,6 +13,7 @@ from samy_wgen.utils.solar_latent import _solve_shift, solar_geometry
 from .climatology import Climatology, lookup
 from .config import DEFAULTS
 from .daily import fit_daily, simulate_daily
+from .diagnostics import qa_report
 from .hourly import fit_hourly, simulate_hourly
 from .observations import Site, hourly_index, prepare_observations
 from .regimes import Regimes, fit_regimes
@@ -82,10 +83,12 @@ class Dynamics:
             sd,
             geometry[0],
             draws,
-            self.hourly_climate.dewpoint,
+            self.hourly_climate,
             full,
         )
         raw = mu[-n:] + sd[-n:] * z[-n:]
+        # Temperature and dewpoint are latent here; the linear columns 0 and 3
+        # are stale and are decoded through the marginal transforms in `generate`.
         return raw, z[-n:], wind[-n:], tuple(x[-n:] for x in geometry)
 
 
@@ -104,11 +107,15 @@ class FittedWeather:
             raise ValueError("Seed must be a nonnegative integer")
         index = hourly_index(start, end, self.minute)
         raw, z, proposal, geometry = self.dynamics.simulate(index, seed)
-        t, p = raw[:, 0], raw[:, 1]
+        climate = self.dynamics.hourly_climate
+        mu = lookup(climate.mean, index)
+        sd = lookup(climate.std, index)
+        t = mu[:, 0] + sd[:, 0] * climate.temperature.inverse(z[:, 0], index)
+        p = raw[:, 1]
         wind = np.maximum(0, proposal)
         threshold = ndtri(lookup(self.calm, index).ravel().clip(0, 1))
         wind[z[:, 2] <= threshold] = 0
-        td = self.dynamics.hourly_climate.dewpoint.inverse(z[:, 3], index)
+        td = mu[:, 3] + sd[:, 3] * climate.dewpoint.inverse(z[:, 3], index)
         if (td > t + 1e-6).any():
             raise ValueError("Generated dewpoint exceeds air temperature")
         td = np.minimum(t, td)
@@ -135,9 +142,19 @@ class FittedWeather:
 
 
 def fit_weather(
-    observations: pd.DataFrame, site: Site, *, max_gap_hours: int = DEFAULTS.max_gap_hours
+    observations: pd.DataFrame,
+    site: Site,
+    *,
+    max_gap_hours: int = DEFAULTS.max_gap_hours,
+    debug: bool = False,
 ) -> FittedWeather:
-    """Fit training-only climatology, temperature regimes and daily/hourly regressions."""
+    """Fit training-only climatology, temperature regimes and daily/hourly regressions.
+
+    With ``debug=True`` the calibration replay is summarised into
+    ``diagnostics["qa"]`` (per-season latent spread, ``max |z|`` and physical
+    quantile exceedance).  Otherwise ``qa`` is ``None`` and the extra work is
+    skipped.
+    """
     data = prepare_observations(observations, site, max_gap_hours)
     index = observations.index
     days = index[::24]
@@ -156,7 +173,7 @@ def fit_weather(
         data.cos_zenith,
     )
     dynamics = Dynamics(site, data.daily, data.hourly, regimes, daily, hourly)
-    raw, _, _, geometry = dynamics.simulate(index, seed=DEFAULTS.calibration_seed)
+    raw, z, _, geometry = dynamics.simulate(index, seed=DEFAULTS.calibration_seed)
     shifts = _solar_shifts(raw, geometry, index.month.to_numpy(), data.solar_targets)
     return FittedWeather(
         dynamics,
@@ -166,6 +183,7 @@ def fit_weather(
         dict(
             daily=daily_info,
             hourly=hourly_info,
+            qa=qa_report(data.hourly, z, index, observations) if debug else None,
             max_gap_hours=max_gap_hours,
             calibration_seed=DEFAULTS.calibration_seed,
         ),
