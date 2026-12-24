@@ -34,7 +34,7 @@ import zlib
 
 from tqdm import tqdm
 
-from samy_wgen.pipeline.input_checks import cmip6_missing_days
+from samy_wgen.pipeline.climate_inputs import cmip6_missing_days
 from io import BytesIO, StringIO
 from pathlib import Path
 from typing import List, Optional

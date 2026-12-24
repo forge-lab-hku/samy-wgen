@@ -79,9 +79,6 @@ def calculate_night_mask(timestamps: pd.DatetimeIndex,
         night_mask: Boolean array, True for nighttime hours
 
     Notes:
-        Default threshold (0.065) is consistent with solar constraints
-        in rsvar.py
-
         Threshold interpretation:
         - cos(zenith) = 0.065 → zenith = 86.3° → sun 3.7° below horizon
         - This captures nighttime including civil twilight
@@ -238,4 +235,3 @@ def validate_local_time(df: pd.DataFrame, lat_deg: float, ghi_column: str = 'GHI
         'hourly_mean_ghi': hourly_mean_ghi,
         'peak_ghi': hourly_mean_ghi.max(),
     }
-

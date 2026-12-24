@@ -234,7 +234,7 @@ def calibrate_era5_land_solar(
     utc_offset_hours: float,
     nsrdb_time_basis: Literal["auto", "utc", "lst"] = "auto",
     min_overlap_samples: int = 24,
-    preserve_observations: bool = False,
+    training_years: tuple[int, int] | None = None,
 ) -> pd.DataFrame:
     """Return calibrated hourly GHI/DNI/DHI in local standard time.
 
@@ -242,7 +242,7 @@ def calibrate_era5_land_solar(
     it is converted to W m-2 before calibration. NSRDB overlap is used to learn
     monthly/hourly GHI scale factors and diffuse fractions. The output DATE is
     fixed local standard time (UTC plus utc_offset_hours), without DST.
-    With preserve_observations, complete hourly NSRDB triplets take precedence.
+    With training_years, restrict both calibration and interpolation to those years.
     """
     if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
         raise ValueError("Latitude/longitude are outside valid geographic bounds")
@@ -254,8 +254,8 @@ def calibrate_era5_land_solar(
     era5_ssrd = _read_era5_ssrd(era5_path, latitude, longitude)
     # Reindex to fixed local standard time (LST), keeping timestamps naive like NSRDB.
     era5_index_lst = (era5_ssrd.index + pd.to_timedelta(utc_offset_hours, unit="h")).tz_localize(None)
-    era5_ghi = pd.Series(era5_ssrd.to_numpy(dtype=float) / 3600.0, index=era5_index_lst, name="GHI_era5")
-    era5_ghi = era5_ghi.replace([np.inf, -np.inf], np.nan).clip(lower=0)
+    era5_ghi = pd.Series((era5_ssrd / 3600.0).to_numpy(), index=era5_index_lst, name="GHI_era5")
+    era5_ghi = era5_ghi.replace([np.inf, -np.inf], np.nan)
 
     nsrdb = _load_nsrdb(nsrdb_path)
     if nsrdb.empty:
@@ -269,7 +269,16 @@ def calibrate_era5_land_solar(
     )
     nsrdb_lst_index = (nsrdb_utc_index + pd.to_timedelta(utc_offset_hours, unit="h")).tz_localize(None)
     nsrdb.index = nsrdb_lst_index
-    era_overlap = _era5_at_observations(era5_ghi, nsrdb_lst_index)
+    if training_years is not None:
+        first, last = training_years
+        era5_ghi = era5_ghi.loc[str(first):str(last)]
+        if era5_ghi.empty:
+            raise ValueError("ERA5 radiation does not cover the training period")
+        nsrdb = nsrdb.loc[era5_ghi.index[0]:era5_ghi.index[-1]]
+        nsrdb_utc_index = pd.DatetimeIndex(
+            nsrdb.index - pd.Timedelta(hours=utc_offset_hours), tz="UTC"
+        )
+    era_overlap = _era5_at_observations(era5_ghi, nsrdb.index)
     nsr_overlap = nsrdb["GHI"]
     usable = era_overlap.notna() & nsr_overlap.notna() & (era_overlap > 1.0) & (nsr_overlap > 10.0)
     if int(usable.sum()) < min_overlap_samples:
@@ -310,8 +319,8 @@ def calibrate_era5_land_solar(
     training["kd"] = (training["DHI"] / training["GHI"].clip(lower=1)).clip(0, 1)
     closure_error = np.abs(training["GHI"] - training["DNI"] * training["cosz"] - training["DHI"])
     training = training.loc[closure_error.notna() & (closure_error <= training["GHI"] * 0.05)]
-    if training.empty:
-        raise ValueError("NSRDB has no daylight rows with valid GHI = DNI*cos(zenith) + DHI closure")
+    if len(training) < min_overlap_samples:
+        raise ValueError("Insufficient daylight rows with valid GHI = DNI*cos(zenith) + DHI closure")
     training["month"] = training.index.month
     training["hour"] = training.index.hour
     # Clearness separates cloudy diffuse-dominated hours from clear direct sun.
@@ -327,7 +336,8 @@ def calibrate_era5_land_solar(
     era5_utc_index = pd.DatetimeIndex(ghi.index + pd.to_timedelta(-utc_offset_hours, unit="h"), tz="UTC")
     cosz = _cos_zenith(latitude, longitude, era5_utc_index)
     calibrated_ghi = ghi.to_numpy(dtype=float).copy()
-    calibrated_ghi[cosz <= 0] = 0.0
+    # Leave invalid negative measurements visible to the joint solar screen.
+    calibrated_ghi[(cosz <= 0) & (calibrated_ghi >= 0)] = 0.0
     output_bins = np.digitize(
         np.divide(calibrated_ghi, 1361.0 * np.maximum(cosz, 0.05)),
         [0.3, 0.6],
@@ -343,22 +353,16 @@ def calibrate_era5_land_solar(
         dtype=float,
     )
     kd = np.clip(kd, 0.0, 1.0)
-    dhi = kd * calibrated_ghi
     dni = np.zeros_like(calibrated_ghi)
     sun_up = cosz > 0.05
-    dni[sun_up] = np.minimum((calibrated_ghi[sun_up] - dhi[sun_up]) / cosz[sun_up], 1200.0)
+    dni[sun_up] = np.minimum((calibrated_ghi[sun_up] * (1.0 - kd[sun_up])) / cosz[sun_up], 1200.0)
     # Preserve energy closure when the DNI cap applies and at low sun angles.
-    dhi = np.maximum(calibrated_ghi - dni * np.maximum(cosz, 0.0), 0.0)
+    dhi = calibrated_ghi - dni * np.maximum(cosz, 0.0)
 
     result = pd.DataFrame(
         {"GHI": calibrated_ghi, "DNI": dni, "DHI": dhi},
         index=pd.DatetimeIndex(ghi.index, name="DATE"),
     )
-    if preserve_observations:
-        columns = ["GHI", "DNI", "DHI"]
-        observed = nsrdb[columns].replace([np.inf, -np.inf], np.nan)
-        observed = observed.dropna().clip(lower=0).resample("h").mean().dropna()
-        result = observed.combine_first(result).rename_axis("DATE")
     result.attrs.update({
         "time_basis": "fixed LST",
         "nsrdb_time_basis": basis,

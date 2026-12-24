@@ -1,0 +1,13 @@
+"""Shared default periods and input sources for the weather pipeline."""
+
+BASELINE_START = 1991
+BASELINE_END = 2010
+FORECAST_START = "2025-01-01"
+FORECAST_END = "2100-12-31 23:00"
+DEFAULT_EPW_YEARS = "2030,2050,2080"
+DEFAULT_SSP = "ssp245"
+DEFAULT_DOWNLOAD_DATA = ["isd", "nsrdb", "era5-land", "cmip6"]
+DEFAULT_CMIP6_MODEL = "mpi_esm1_2_lr"
+DEFAULT_ISD_RADIUS_KM = 50.0
+DEFAULT_ISD_YEAR_RANGE = (1970, 2024)
+DEFAULT_NSRDB_YEAR_RANGE = (1998, 2024)

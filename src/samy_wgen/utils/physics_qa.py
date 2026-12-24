@@ -95,9 +95,9 @@ def apply_physics_qa(
     if "specific_humidity" in output_df.columns:
         output_df["specific_humidity"] = np.clip(output_df["specific_humidity"], 0, 0.06)
 
-    # The climate delta supplies huss and hurs independently. Treat huss as the
+    # If both humidity fields are supplied, treat specific humidity as the
     # moisture signal, then reconcile RH and dewpoint with temperature and
-    # pressure. Pressure is hPa in current RS-VAR inputs (accept Pa as well).
+    # pressure. Pressure is hPa in current weather inputs (accept Pa as well).
     humidity_fields = {"temp", "pressure", "specific_humidity", "relative_humidity"}
     if humidity_fields.issubset(output_df.columns):
         temp = output_df["temp"].to_numpy(dtype=float)

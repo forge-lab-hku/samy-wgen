@@ -4,18 +4,17 @@ build-backend = "hatchling.build"
 
 [project]
 name = "samy-wgen"
-version = "0.2.0"
-description = "Stochastic future weather EPW generation using RS-VAR + CMIP5/6 climate deltas"
+version = "0.3.0.dev0"
+description = "Stochastic future weather EPW generation with joint daily and hourly dynamics and CMIP6 climate transfer"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
 dependencies = [
     "pandas>=2.0",
     "numpy>=1.24",
-    "scipy>=1.10",
+    "scipy>=1.12",
     "statsmodels>=0.14",
     "pyyaml>=6.0",
-    "openpyxl>=3.1",
     "timezonefinder>=6.0",
     "pytz>=2023.3",
     "matplotlib>=3.7",
@@ -29,7 +28,6 @@ dependencies = [
     "netCDF4>=1.6",
     "h5py>=3.0",
     "h5netcdf>=1.0",
-    "pyarrow>=16.0",
 ]
 
 [project.optional-dependencies]
@@ -43,9 +41,6 @@ docs = [
 
 [project.scripts]
 samy-run = "samy_wgen.pipeline.run_pipeline:main"
-samy-rsvar = "samy_wgen.pipeline.run_rsvar:main"
-samy-delta = "samy_wgen.pipeline.run_climate_delta:main"
-samy-ensemble = "samy_wgen.pipeline.run_ensemble:main"
 samy-download = "samy_wgen.pipeline.download_data:main"
 
 [tool.hatch.build.targets.wheel]
@@ -54,5 +49,5 @@ packages = ["src/samy_wgen"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [
-    "slow: end-to-end pipeline tests requiring Miami dataset (deselect with -m 'not slow')",
+    "slow: model-fitting or data-heavy integration tests (deselect with -m 'not slow')",
 ]
