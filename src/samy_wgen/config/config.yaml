@@ -1,0 +1,5 @@
+multiscale:
+  max_gap_hours: 6
+  calibration_seed: 918273
+  reference_start: 2201
+  reference_years: 60
