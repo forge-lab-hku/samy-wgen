@@ -1,27 +1,18 @@
 Quick start
 ===========
 
-Install
--------
-
-Use Python 3.10 or newer. Python 3.11 is recommended. Install from the
-``v0.2.0`` tag:
+From a checkout of the 0.3 development branch, use Python 3.10 or newer
+and run the following commands.
 
 .. code-block:: console
 
-   git clone --branch v0.2.0 --depth 1 https://github.com/forge-lab-hku/samy-wgen.git
-   cd samy-wgen
-   python -m pip install .
-
-Run the examples below from this checkout. For development, install with
-``python -m pip install -e ".[dev]"`` from a checkout of ``main``.
+   python -m pip install -e ".[dev]"
+   samy-run --help
 
 Set up data access
 ------------------
 
-The default pipeline uses NOAA ISD weather observations, NSRDB solar
-observations, and Copernicus CMIP6 projections. It can use calibrated
-ERA5-Land radiation when NSRDB coverage misses months in the fit baseline.
+The raw workflow uses ISD, NSRDB, ERA5-Land radiation and CMIP6 projections.
 ISD needs no account. For NSRDB, obtain an
 `API key <https://developer.nlr.gov/signup/>`_ and enter it with
 ``samy-download config``. For CMIP6 and ERA5-Land, register with the
@@ -36,19 +27,9 @@ Run one city
 
    samy-run --city Miami
 
-This downloads missing inputs, fits RS-VAR, applies the CMIP6 signal, and
-writes results under ``output/Miami/``. The first run downloads years of data
-and can take substantial time. Subsequent runs reuse cached stages when the
-inputs and run settings match. City names use ASCII codes from
-``src/samy_wgen/config/cities_config.csv``.
+This retrieves missing inputs, fits the 1991–2010 baseline and projects one
+hourly weather sequence from 2025 through 2100 under SSP2-4.5. The default
+destination is ``output/Miami``. Supply ``--elevation`` in metres if the station
+history is unavailable. For an offline run, add ``--skip-download``.
 
-For a short forecast or an existing local dataset:
-
-.. code-block:: console
-
-   samy-run --city Miami --start 2025-01-01 --end "2030-12-31 23:00" --epw-years 2030
-   samy-run --city Miami --skip-download
-
-Include ``23:00`` in the end timestamp to export an EPW for the final year.
-``--skip-download`` requires the inputs to be present locally. See
-:doc:`workflows` for each processing stage and :doc:`cli/index` for options.
+See :doc:`workflows` for the input and output contracts.

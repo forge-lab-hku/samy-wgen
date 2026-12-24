@@ -1,8 +1,8 @@
 1. Download data
 ================
 
-The default ``samy-run`` path needs three inputs: historical station weather
-from NOAA ISD, observed solar irradiance from NSRDB, and a CMIP6 historical
+The default ``samy-run`` path uses historical station weather
+from NOAA ISD, NSRDB observations, ERA5-Land radiation and a CMIP6 historical
 plus scenario pair. ``samy-download`` can prepare them in the directory layout
 expected by the pipeline. Data access requirements are in :doc:`../getting-started`.
 
@@ -15,7 +15,7 @@ expected by the pipeline. Data access requirements are in :doc:`../getting-start
      - Pipeline status
    * - ISD
      - Multi-year station temperature, dew point, pressure, and wind.
-     - Required by the default RS-VAR fit.
+     - Required by the station workflow.
    * - NSRDB
      - Observed GHI, DNI, and DHI at the city point.
      - Required by the default solar fit; can be replaced by a calibrated CSV.
@@ -24,10 +24,10 @@ expected by the pipeline. Data access requirements are in :doc:`../getting-start
      - Required by the single-trajectory ``samy-run`` path.
    * - CORDEX-CMIP5
      - Regional historical and RCP8.5 projection series.
-     - Optional input to ``samy-delta``; not selected by ``samy-run``.
+     - Available separately through ``samy-download``.
    * - ERA5-Land
      - Longer hourly reanalysis record; solar can be calibrated to NSRDB.
-     - Used to extend NSRDB when the ``samy-run`` fit baseline needs additional solar coverage.
+     - Provides hourly radiation calibrated against training-period NSRDB.
 
 ISD and NSRDB
 -------------
@@ -67,14 +67,13 @@ box spans at most 45° in latitude and longitude.
 For an existing NetCDF or ZIP-wrapped NetCDF archive, use
 ``samy-download extract-cmip6 --city Miami --input <file.nc>``. The extracted
 series still needs the filenames and historical/scenario coverage expected
-by :doc:`delta`.
+by :doc:`generate`.
 
 CORDEX-CMIP5
 ------------
 
-The optional CORDEX path downloads a GCM/RCM city series for later use by
-``samy-delta --projection-type cordex-cmip5``. Its default experiments are
-historical and RCP8.5. Both must cover the requested baseline period.
+The downloader can retrieve historical and RCP8.5 regional climate series
+for independent use. The weather generator requires CMIP6 forcing.
 
 .. code-block:: console
 

@@ -2,7 +2,7 @@
 
 Building energy simulation needs hourly weather at a specific site. Climate projections are usually supplied at coarser spatial and temporal scales, while a typical meteorological year combines selected historical months into one representative year. This leaves a gap for studies of long, continuous future weather sequences.
 
-The scenario-conditioned Actual Meteorological Year (sAMY) workflow addresses this gap by separating hourly weather structure learned from observations from the imposed climate signal. This package prepares station weather and solar observations, fits a regime-switching vector autoregressive (RS-VAR) model, applies a selected climate projection, and exports hourly weather for building simulation.
+The scenario-conditioned Actual Meteorological Year (sAMY) workflow learns local weather dynamics from historical observations. The 0.3 development branch fits daily temperature regimes and coupled daily and hourly regressions. It transfers changes in seasonal distributions from CMIP6 to one continuous weather sequence per city. Use [the model guide](docs/multiscale_weather.md) for input units, archive reuse and numerical checks.
 
 **Development status:** This package is under active development. The core functionality has been implemented, but comprehensive testing and validation are still ongoing. APIs and outputs may change before the first stable release.
 
@@ -21,23 +21,13 @@ conda create -n samy-wgen python=3.11
 conda activate samy-wgen
 ```
 
-Install the tagged release in your Python environment:
+From the root of the development checkout, refresh the package and console scripts.
 
 ```bash
-git clone --branch v0.2.0 --depth 1 https://github.com/forge-lab-hku/samy-wgen.git
-cd samy-wgen
-python -m pip install .
-```
-
-For development and tests, clone the main branch and use an editable installation:
-
-```bash
-git clone https://github.com/forge-lab-hku/samy-wgen.git
-cd samy-wgen
 python -m pip install -e ".[dev]"
 ```
 
----
+This branch replaces the previous generation API. Use `samy-download` to manage data and `samy-run` to generate weather. Previous forecast spreadsheets cannot serve as fitted model archives.
 
 ## Credentials and API setup
 
@@ -68,53 +58,21 @@ Configure external data access once after installation.
 
 ---
 
-## Quickstart — one-click pipeline
-
-After configuring the NSRDB and CDS credentials above, run this from the repository root:
+## Generate weather
 
 ```bash
-samy-run --city Miami
+samy-run --city Miami --start 2025 --end 2050 --seed 42 --epw-years 2030,2050
 ```
 
-`samy-run` downloads missing ISD, NSRDB, and CMIP6 inputs, trains RS-VAR, applies the CMIP6 signal, and writes EPW and DDY files. When NSRDB coverage misses months in the fit baseline, the pipeline can use hourly ERA5-Land radiation calibrated against overlapping NSRDB observations. The first run requires network access and the applicable CDS dataset licences. Downloading decades of data can take substantial time. Later runs reuse cached stages when the inputs and run settings match. Use the canonical ASCII city codes from [`cities_config.csv`](src/samy_wgen/config/cities_config.csv).
-
-Other examples:
+The default baseline is 1991–2010. The raw workflow reads `data/ISD/<City>/`, `data/NSRDB/`, `data/ERA5_Land/<City>/` and `data/CMIP6/<City>/`. It can retrieve missing inputs. Use `--skip-download` for offline processing. Supply `--elevation` in metres if the ISD station history is unavailable. The [input guide](docs/workflow/prepare.rst) covers prepared CSVs and solar time conventions.
 
 ```bash
-# Batch one-click run for multiple cities
-samy-run --city Miami Los_Angeles
-
-# Custom forecast window and scenario, with EPW export for selected years
-samy-run --city Miami --start 2025-01-01 --end "2060-12-31 23:00" --ssp ssp585 --epw-years 2030,2050
-
-# Select a GCM for validation, download, and generation
-samy-run --city Miami --gcm CNRM-ESM2-1 --download-years 1998 2024
-
-# Generate stochastic regime-path members
-samy-run --city Miami --mode ensemble --members 50
-
-# Prepare hourly weather and solar inputs for a separate fit
+# Prepare observations without fitting or reading climate projections.
 samy-run --city Miami --prepare-only
 
-# Use only pre-existing local files
-samy-run --city Miami --skip-download
-
-# Recompute deterministic stages and outputs
-samy-run --city Miami --overwrite
+# Reuse the fit with the same random seed and a different scenario.
+samy-run --city Miami --model output/Miami/weather_model.npz --ssp ssp585 \
+  --start 2025 --end 2050 --seed 42 --epw-years 2030,2050 --out-dir output/Miami/ssp585
 ```
 
-For individual commands, `samy-download` retrieves or inspects input data, `samy-rsvar` fits the weather model, and `samy-delta` applies a climate projection signal. Run a command with `--help` to see its options. The [CLI reference](https://forge-lab-hku.github.io/samy-wgen/cli/index.html) covers each command in detail.
-
----
-
-## Workflow
-
-The one-click command follows these stages. Each stage can also be inspected in the [workflow guide](https://forge-lab-hku.github.io/samy-wgen/workflows.html).
-
-1. **Download data:** obtain historical station weather and solar observations, plus climate projection data for the selected city and scenario.
-2. **Prepare observations:** parse station records, convert timestamps to local standard time, and align the weather and solar variables into an hourly input series.
-3. **Fit RS-VAR and generate weather:** learn multivariate hourly behavior from the observations, then generate a continuous hourly trajectory or regime-path members.
-4. **Apply the climate signal:** calculate changes from the selected projection relative to a historical baseline and apply them to the generated weather series.
-5. **Write weather files:** save the resulting time series and export selected years as EPW files, with DDY files for building energy simulation workflows.
-
-For direct Python use, see the [API reference](https://forge-lab-hku.github.io/samy-wgen/api/index.html); for command-line options, see the [CLI reference](https://forge-lab-hku.github.io/samy-wgen/cli/index.html).
+Each completed run writes `weather.csv`, `run.json`, selected yearly EPW files and design days for available periods. Use separate output directories to retain multiple runs. The fitted archive is independent of the projection, forecast period and weather seed. See [CLI options](docs/cli/run.rst) and [output conventions](docs/workflow/output.rst).

@@ -1,19 +1,13 @@
-Workflow guide
-==============
+Weather generation workflow
+===========================
 
-The default ``samy-run`` command carries out these stages in order. Each
-page explains the input, transformation, and output of one stage and points
-to the corresponding Python functions.
+The pipeline learns the local daily and hourly dynamics once per site and
+applies each selected climate projection to a seeded weather sequence.
 
 .. toctree::
    :maxdepth: 1
 
    workflow/download
    workflow/prepare
-   workflow/rsvar
-   workflow/delta
+   workflow/generate
    workflow/output
-
-The deterministic pipeline writes an hourly climate-adjusted series and
-selected EPW/DDY files. The alternative member path is described alongside
-the model fit in :doc:`workflow/rsvar`.

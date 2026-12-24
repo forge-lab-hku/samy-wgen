@@ -123,7 +123,7 @@ Downloads
 
 .. py:function:: samy_wgen.pipeline.download_data.download_cordex_cmip5(city: str, lat=None, lon=None, cordex_domain=None, gcm='mpi_m_mpi_esm_lr', rcm='ncar_regcm4', ensemble='r1i1p1', experiments=None, variables=None, historical_years=None, rcp85_years=None, months=None, output_dir='data/CORDEX_CMIP5', overwrite=False, keep_parts=False) -> dict[str, pathlib.Path]
 
-   Download CORDEX-CMIP5 daily city series for the climate-delta reader.
+   Download CORDEX-CMIP5 daily city series for independent analysis.
 
    :param city: ASCII city code.
    :param lat: Optional latitude override.

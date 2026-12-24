@@ -16,10 +16,10 @@ are useful when preparing or inspecting individual stages.
      - Resolve cities, inspect stations, and retrieve source series.
    * - :doc:`data_preprocessing`
      - Parse ISD, align UTC to fixed LST, and prepare solar inputs.
-   * - :doc:`rsvar`
-     - Fit RS-VAR and generate conditional regime-path members.
+   * - :doc:`weather_model`
+     - Fit weather dynamics, simulate hourly weather and reuse a model.
    * - :doc:`climate_signal`
-     - Load projections, compute baselines, and apply deltas.
+     - Check forcing, calibrate a climate reference and transfer seasonal changes.
    * - :doc:`weather_files_output`
      - Compute and write EnergyPlus design-day files.
 
@@ -28,7 +28,7 @@ are useful when preparing or inspecting individual stages.
 
    data_fetch
    data_preprocessing
-   rsvar
+   weather_model
    climate_signal
    weather_files_output
 

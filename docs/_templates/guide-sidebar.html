@@ -9,16 +9,15 @@
     {{ item('workflows', 'Workflow overview') }}
     {{ item('workflow/download', '1. Download data') }}
     {{ item('workflow/prepare', '2. Prepare observations') }}
-    {{ item('workflow/rsvar', '3. Fit RS-VAR and forecast') }}
-    {{ item('workflow/delta', '4. Apply climate signal') }}
-    {{ item('workflow/output', '5. Export and inspect') }}
+    {{ item('workflow/generate', '3. Fit and project') }}
+    {{ item('workflow/output', '4. Export and inspect') }}
   </ul>
   <p class="guide-nav-title">API reference</p>
   <ul>
     {{ item('api/index', 'API overview') }}
     {{ item('api/data_fetch', 'Data fetch') }}
     {{ item('api/data_preprocessing', 'Data pre-processing') }}
-    {{ item('api/rsvar', 'RS-VAR') }}
+    {{ item('api/weather_model', 'Weather model') }}
     {{ item('api/climate_signal', 'Climate signal') }}
     {{ item('api/weather_files_output', 'Weather files output') }}
   </ul>
@@ -27,8 +26,5 @@
     {{ item('cli/index', 'CLI overview') }}
     {{ item('cli/run', 'samy-run') }}
     {{ item('cli/download', 'samy-download') }}
-    {{ item('cli/rsvar', 'samy-rsvar') }}
-    {{ item('cli/delta', 'samy-delta') }}
-    {{ item('cli/ensemble', 'samy-ensemble') }}
   </ul>
 </nav>

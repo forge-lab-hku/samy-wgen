@@ -9,12 +9,9 @@ This leaves a gap for studies of long, continuous future weather sequences.
 
 The `sAMY study <https://doi.org/10.1016/j.enbuild.2026.117508>`_ addresses
 that gap by separating observation-learned hourly structure from the imposed
-climate signal. This package implements that workflow: it prepares station
-weather and solar observations, fits a regime-switching vector autoregressive
-(RS-VAR) model, applies a selected climate projection, and exports hourly
-weather for building simulation. The current CLI also offers regime-path
-members; their spread has a narrower interpretation than uncertainty across
-climate models or scenarios.
+climate signal. This development version fits daily temperature regimes,
+simulates hourly weather conditioned on daily dynamics and transfers seasonal
+changes from CMIP6. Each run produces one continuous sequence per city.
 
 The package is under active development and is installed from a repository
 checkout. Start with :doc:`getting-started`, then follow the modules below.
@@ -24,8 +21,7 @@ Workflow
 
 #. :doc:`workflow/download` — obtain the observational and projection inputs.
 #. :doc:`workflow/prepare` — parse observations and align them to local standard time.
-#. :doc:`workflow/rsvar` — fit RS-VAR, generate an hourly sequence or regime members.
-#. :doc:`workflow/delta` — apply a scenario-conditioned climate signal.
+#. :doc:`workflow/generate` — fit the weather model and apply CMIP6 changes.
 #. :doc:`workflow/output` — inspect CSV, EPW, and DDY outputs.
 
 For direct Python use, see :doc:`api/index`. Command-line options are in

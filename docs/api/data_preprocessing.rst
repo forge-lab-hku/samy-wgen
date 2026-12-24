@@ -50,7 +50,7 @@ Source: `parse_ISD.py <https://github.com/forge-lab-hku/samy-wgen/blob/main/src/
    :param df: Time-indexed frame with internal ISD column names.
    :returns: Hourly frame; continuous fields use means and ``wind_dir`` uses a mode.
 
-.. py:function:: samy_wgen.utils.solar_calibration.calibrate_era5_land_solar(era5_path: str | pathlib.Path, nsrdb_path: str | pathlib.Path, *, latitude: float, longitude: float, utc_offset_hours: float, nsrdb_time_basis='auto', min_overlap_samples: int = 24) -> pandas.DataFrame
+.. py:function:: samy_wgen.utils.solar_calibration.calibrate_era5_land_solar(era5_path: str | pathlib.Path, nsrdb_path: str | pathlib.Path, *, latitude: float, longitude: float, utc_offset_hours: float, nsrdb_time_basis='auto', min_overlap_samples: int = 24, training_years=None) -> pandas.DataFrame
 
    Learn ERA5-Land solar calibration relationships from overlapping NSRDB
    observations and return hourly fixed-LST GHI/DNI/DHI.
@@ -62,4 +62,5 @@ Source: `parse_ISD.py <https://github.com/forge-lab-hku/samy-wgen/blob/main/src/
    :param utc_offset_hours: Fixed UTC-to-LST offset.
    :param nsrdb_time_basis: ``auto``, ``utc``, or ``lst``.
    :param min_overlap_samples: Minimum usable daylight overlap samples.
+   :param training_years: Inclusive first and last local years for calibration.
    :returns: Calibrated hourly solar DataFrame in LST.

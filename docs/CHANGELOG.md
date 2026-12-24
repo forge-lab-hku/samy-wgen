@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.0.dev0] — Unreleased
+
+- Replaced the weather model, training preparation and climate transfer in `samy-run`. Each city produces one seeded hourly sequence.
+- Consolidated generation commands into `samy-run`. The fitted archive now stores the daily and hourly regressions, site metadata and climate reference. Prior spreadsheets and generation commands are incompatible.
+- Added centered CMIP6 coverage checks, training-period solar calibration and fractional-hour EPW coverage.
+
 ## [0.2.0]
 
 First tagged public release. Earlier `0.1.x` entries document development milestones.
