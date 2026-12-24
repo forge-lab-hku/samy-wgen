@@ -1480,7 +1480,7 @@ class TestCmip6YearRange:
         import cftime
 
         from samy_wgen.pipeline.download_data import _cmip6_calendar_time_index, _cmip6_frame_covers_request
-        from samy_wgen.pipeline.run_climate_delta import _cmip6_daily_view
+        from samy_wgen.pipeline.climate_inputs import _cmip6_daily_view
 
         constructors = {"360_day": cftime.Datetime360Day, "noleap": cftime.DatetimeNoLeap,
                         "gregorian": cftime.DatetimeGregorian}
@@ -1892,14 +1892,8 @@ class TestCmip6YearRange:
         assert (tmp_path / "NAM-22_mpi_m_mpi_esm_lr_ncar_regcm4_r1i1p1" / "Miami" / "historical.csv").exists()
         assert len(list((tmp_path / "NAM-22_mpi_m_mpi_esm_lr_ncar_regcm4_r1i1p1" / "Miami").glob("_part_*.zip"))) == 2
 
-    def test_cordex_zip_outputs_feed_delta_reader(self, tmp_path):
+    def test_cordex_zip_outputs_preserve_native_variables(self, tmp_path):
         from samy_wgen.pipeline.download_data import download_cordex_cmip5
-        from samy_wgen.pipeline.run_climate_delta import (
-            compute_cordex_baseline,
-            compute_daily_delta,
-            load_cordex_cmip5_projection,
-        )
-
         plans = [
             {
                 "domain": "north_america",
@@ -1937,11 +1931,10 @@ class TestCmip6YearRange:
 
         variant_root = outputs["historical"].parent.parent
         assert outputs["rcp_8_5"] == variant_root / "Los_Angeles" / "rcp85.csv"
-        projection, _, _ = load_cordex_cmip5_projection(variant_root, "Los_Angeles", verbose=False)
-        baseline = compute_cordex_baseline(projection, 2000, 2000)
-        delta = compute_daily_delta(projection, baseline, pd.Timestamp("2006-01-01"))
-        assert delta["tas_C"] == pytest.approx(2.0)
-        assert delta["ps_hPa"] == pytest.approx(0.0)
+        historical = pd.read_csv(outputs["historical"])
+        future = pd.read_csv(outputs["rcp_8_5"])
+        assert future.tas.iloc[0] - historical.tas.iloc[0] == pytest.approx(2.0)
+        assert future.ps.iloc[0] == historical.ps.iloc[0]
 
     def test_cordex_existing_csv_must_cover_requested_month(self, tmp_path):
         from samy_wgen.pipeline.download_data import _cordex_csv_covers_request

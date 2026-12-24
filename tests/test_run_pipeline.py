@@ -23,31 +23,48 @@ def _write_cmip6_inputs(
     city_dir.mkdir(parents=True, exist_ok=True)
 
     def daily(years):
-        times = pd.DatetimeIndex([]).append([
-            pd.date_range(f"{year}-01-01", f"{year}-12-31", freq="D") for year in years
-        ])
-        return pd.DataFrame({"time": times, "tas": 300.0, "psl": 101000.0})
+        times = pd.DatetimeIndex([]).append(
+            [pd.date_range(f"{year}-01-01", f"{year}-12-31", freq="D") for year in years]
+        )
+        return pd.DataFrame(
+            {
+                "time": times,
+                "tas": 300.0,
+                "tasmin": 295.0,
+                "tasmax": 305.0,
+                "psl": 101000.0,
+                "huss": 0.01,
+                "sfcWind": 2.0,
+            }
+        )
 
     def monthly(years):
-        times = pd.to_datetime([
-            f"{year}-{month:02d}-16" for year in years for month in range(1, 13)
-        ])
+        times = pd.to_datetime(
+            [f"{year}-{month:02d}-16" for year in years for month in range(1, 13)]
+        )
         return pd.DataFrame({"time": times, "rsds": 200.0})
 
-    daily(historical_daily_years).to_csv(
-        city_dir / f"{model}_historical.csv", index=False)
-    daily(scenario_daily_years).to_csv(
-        city_dir / f"{model}_{ssp}.csv", index=False)
+    daily(historical_daily_years).to_csv(city_dir / f"{model}_historical.csv", index=False)
+    daily(scenario_daily_years).to_csv(city_dir / f"{model}_{ssp}.csv", index=False)
     monthly(historical_monthly_years).to_csv(
-        city_dir / f"{model}_historical_monthly.csv", index=False)
-    monthly(scenario_monthly_years).to_csv(
-        city_dir / f"{model}_{ssp}_monthly.csv", index=False)
+        city_dir / f"{model}_historical_monthly.csv", index=False
+    )
+    monthly(scenario_monthly_years).to_csv(city_dir / f"{model}_{ssp}_monthly.csv", index=False)
 
 
 def _write_nsrdb_fixture(path: Path) -> None:
     times = pd.date_range("2001-01-01", periods=8760, freq="h")
-    pd.DataFrame({"Year": times.year, "Month": times.month, "Day": times.day,
-                  "Hour": times.hour, "GHI": 1.0, "DNI": 1.0, "DHI": 1.0}).to_csv(path, index=False)
+    pd.DataFrame(
+        {
+            "Year": times.year,
+            "Month": times.month,
+            "Day": times.day,
+            "Hour": times.hour,
+            "GHI": 1.0,
+            "DNI": 1.0,
+            "DHI": 1.0,
+        }
+    ).to_csv(path, index=False)
 
 
 class TestDownloadDefaults:
@@ -61,21 +78,25 @@ class TestDownloadDefaults:
             assert run_pipeline._cmip6_coverage_issues("Miami", tmp_path, args) == []
 
     def test_daily_preflight_reports_a_missing_date(self, tmp_path):
-        from samy_wgen.pipeline.input_checks import _daily_coverage_issues
+        from samy_wgen.pipeline.run_pipeline import _cmip6_coverage_issues, _build_parser
 
-        dates = pd.date_range("2030-01-01", "2030-12-31", freq="D")
-        frame = pd.DataFrame({"time": dates.delete(30), "tas": 290.0, "psl": 101000.0})
-        issues = _daily_coverage_issues("MPI", "scenario", tmp_path / "climate.csv", frame, [2030])
-        assert len(issues) == 2
-        assert all("2030-01-31" in issue for issue in issues)
+        _write_cmip6_inputs(tmp_path / "Miami")
+        path = tmp_path / "Miami/mpi_esm1_2_lr_ssp245.csv"
+        frame = pd.read_csv(path)
+        frame.loc[frame.time != "2030-01-31"].to_csv(path, index=False)
+        args = _build_parser().parse_args(["--city", "Miami"])
+        issues = _cmip6_coverage_issues("Miami", tmp_path, args)
+        assert len(issues) == 1 and "2030-01-31" in issues[0]
 
     def test_source_selection_rejects_empty_station_and_thin_solar_csv(self, tmp_path):
-        from samy_wgen.pipeline.run_pipeline import _find_isd_dir, _find_nsrdb_csv
+        from samy_wgen.pipeline.observation_inputs import _find_isd_dir, _find_nsrdb_csv
 
         (tmp_path / "ISD" / "Miami" / "722020-12839").mkdir(parents=True)
         nsrdb = tmp_path / "NSRDB"
         nsrdb.mkdir()
-        (nsrdb / "nsrdb_miami_recent.csv").write_text("Year,Month,Day,Hour,GHI,DNI,DHI\n2020,1,1,0,0,0,0\n")
+        (nsrdb / "nsrdb_miami_recent.csv").write_text(
+            "Year,Month,Day,Hour,GHI,DNI,DHI\n2020,1,1,0,0,0,0\n"
+        )
         with pytest.raises(SystemExit, match="No usable ISD archives"):
             _find_isd_dir("Miami", tmp_path)
         with pytest.raises(SystemExit, match="usable hourly solar coverage"):
@@ -85,10 +106,17 @@ class TestDownloadDefaults:
         from samy_wgen.pipeline.input_checks import cmip6_coverage_issues
 
         _write_cmip6_inputs(tmp_path / "Miami")
-        assert cmip6_coverage_issues(
-            "Miami", tmp_path, "ssp245", ["mpi_esm1_2_lr"],
-            forecast_years=[2030], baseline_years=range(2011, 2021),
-        ) == []
+        assert (
+            cmip6_coverage_issues(
+                "Miami",
+                tmp_path,
+                "ssp245",
+                ["mpi_esm1_2_lr"],
+                forecast_years=[2030],
+                baseline_years=range(2011, 2021),
+            )
+            == []
+        )
 
     def test_cmip6_download_experiments_follow_ssp(self):
         from samy_wgen.pipeline.run_pipeline import _cmip6_download_experiments
@@ -103,7 +131,7 @@ class TestDownloadDefaults:
             _cmip6_download_experiments("ssp999")
 
     def test_find_nsrdb_csv_matches_underscored_city_slug(self, tmp_path):
-        from samy_wgen.pipeline.run_pipeline import _find_nsrdb_csv
+        from samy_wgen.pipeline.observation_inputs import _find_nsrdb_csv
 
         nsrdb_dir = tmp_path / "NSRDB"
         nsrdb_dir.mkdir(parents=True, exist_ok=True)
@@ -121,7 +149,8 @@ class TestDownloadDefaults:
         _write_cmip6_inputs(city_dir)
 
         assert _has_required_cmip6_data(
-            "Los_Angeles", tmp_path / "CMIP6", "ssp245", ["mpi_esm1_2_lr"])
+            "Los_Angeles", tmp_path / "CMIP6", "ssp245", ["mpi_esm1_2_lr"]
+        )
 
     def test_has_required_cmip6_data_rejects_incomplete_monthly_coverage(self, tmp_path):
         from samy_wgen.pipeline.run_pipeline import _has_required_cmip6_data
@@ -136,49 +165,60 @@ class TestDownloadDefaults:
         )
 
         assert not _has_required_cmip6_data(
-            "Miami", tmp_path / "CMIP6", "ssp245", ["mpi_esm1_2_lr"],
-            forecast_years=range(2025, 2101), baseline_years=range(1991, 2011))
+            "Miami",
+            tmp_path / "CMIP6",
+            "ssp245",
+            ["mpi_esm1_2_lr"],
+            forecast_years=range(2025, 2101),
+            baseline_years=range(1991, 2011),
+        )
 
     def test_has_required_cmip6_data_rejects_january_only_months(self, tmp_path):
         from samy_wgen.pipeline.run_pipeline import _has_required_cmip6_data
 
         city_dir = tmp_path / "CMIP6" / "Miami"
         _write_cmip6_inputs(city_dir)
-        january_only = pd.DataFrame({
-            "time": pd.to_datetime([f"{year}-01-16" for year in range(2015, 2101)]),
-            "rsds": 200.0,
-        })
-        january_only.to_csv(
-            city_dir / "mpi_esm1_2_lr_ssp245_monthly.csv", index=False)
+        january_only = pd.DataFrame(
+            {
+                "time": pd.to_datetime([f"{year}-01-16" for year in range(2015, 2101)]),
+                "rsds": 200.0,
+            }
+        )
+        january_only.to_csv(city_dir / "mpi_esm1_2_lr_ssp245_monthly.csv", index=False)
 
         assert not _has_required_cmip6_data(
-            "Miami", tmp_path / "CMIP6", "ssp245", ["mpi_esm1_2_lr"])
+            "Miami", tmp_path / "CMIP6", "ssp245", ["mpi_esm1_2_lr"]
+        )
 
     def test_has_required_cmip6_data_rejects_january_only_daily(self, tmp_path):
         from samy_wgen.pipeline.run_pipeline import _has_required_cmip6_data
 
         city_dir = tmp_path / "CMIP6" / "Miami"
         _write_cmip6_inputs(city_dir)
-        january_only = pd.DataFrame({
-            "time": pd.to_datetime([f"{year}-01-16" for year in range(1991, 2015)]),
-            "tas": 300.0,
-            "psl": 101000.0,
-        })
-        january_only.to_csv(
-            city_dir / "mpi_esm1_2_lr_historical.csv", index=False)
+        january_only = pd.DataFrame(
+            {
+                "time": pd.to_datetime([f"{year}-01-16" for year in range(1991, 2015)]),
+                "tas": 300.0,
+                "psl": 101000.0,
+            }
+        )
+        january_only.to_csv(city_dir / "mpi_esm1_2_lr_historical.csv", index=False)
 
         assert not _has_required_cmip6_data(
-            "Miami", tmp_path / "CMIP6", "ssp245", ["mpi_esm1_2_lr"])
+            "Miami", tmp_path / "CMIP6", "ssp245", ["mpi_esm1_2_lr"]
+        )
 
 
 class TestEnsurePipelineInputs:
     def test_downloads_missing_inputs_with_defaults(self, tmp_path):
-        from samy_wgen.pipeline.run_pipeline import _ensure_pipeline_inputs
+        from samy_wgen.pipeline.observation_inputs import _ensure_pipeline_inputs
 
         data_dir = tmp_path / "data"
         captured: dict[str, object] = {}
 
-        def fake_download_isd(station_id: str, city: str, years: list[int], output_dir: str) -> None:
+        def fake_download_isd(
+            station_id: str, city: str, years: list[int], output_dir: str
+        ) -> None:
             captured["isd"] = {
                 "station_id": station_id,
                 "years": (years[0], years[-1]),
@@ -188,7 +228,9 @@ class TestEnsurePipelineInputs:
             station_dir.mkdir(parents=True, exist_ok=True)
             (station_dir / f"{station_id}-2000.gz").write_bytes(gzip.compress(b"ok"))
 
-        def fake_download_nsrdb(city: str, lat: float, lon: float, years: list[int], output_dir: str) -> dict:
+        def fake_download_nsrdb(
+            city: str, lat: float, lon: float, years: list[int], output_dir: str
+        ) -> dict:
             captured["nsrdb"] = {
                 "lat": lat,
                 "lon": lon,
@@ -221,13 +263,25 @@ class TestEnsurePipelineInputs:
         )
 
         with (
-            patch("samy_wgen.pipeline.download_data.select_best_isd_station", return_value="722020-12839") as station_mock,
-            patch("samy_wgen.pipeline.download_data._city_meta", return_value={"lat": 25.7617, "lon": -80.1918, "country_iso2": "US",
-                              "cordex_domain": "NAM-22"}),
+            patch(
+                "samy_wgen.pipeline.download_data.select_best_isd_station",
+                return_value="722020-12839",
+            ) as station_mock,
+            patch(
+                "samy_wgen.pipeline.download_data._city_meta",
+                return_value={
+                    "lat": 25.7617,
+                    "lon": -80.1918,
+                    "country_iso2": "US",
+                    "cordex_domain": "NAM-22",
+                },
+            ),
             patch("samy_wgen.pipeline.download_data.download_isd", side_effect=fake_download_isd),
-            patch("samy_wgen.pipeline.download_data.download_nsrdb", side_effect=fake_download_nsrdb),
+            patch(
+                "samy_wgen.pipeline.download_data.download_nsrdb", side_effect=fake_download_nsrdb
+            ),
         ):
-            isd_dir, nsrdb_csv, cmip6_dir = _ensure_pipeline_inputs(args, data_dir, "Miami")
+            isd_dir, nsrdb_csv = _ensure_pipeline_inputs(args, data_dir, "Miami")
 
         station_mock.assert_called_once_with(
             city="Miami",
@@ -236,23 +290,26 @@ class TestEnsurePipelineInputs:
         )
         assert isd_dir.name == "722020-12839_AUTO"
         assert nsrdb_csv.name == "nsrdb_miami_1998-2024.csv"
-        assert cmip6_dir == data_dir / "CMIP6"
         assert captured["isd"]["years"] == (1970, 2024)
         assert captured["nsrdb"]["years"] == (1998, 2024)
 
     def test_ensure_pipeline_inputs_uses_city_specific_isd_station_mapping(self, tmp_path):
-        from samy_wgen.pipeline.run_pipeline import _ensure_pipeline_inputs
+        from samy_wgen.pipeline.observation_inputs import _ensure_pipeline_inputs
 
         data_dir = tmp_path / "data"
         captured: dict[str, object] = {}
 
-        def fake_download_isd(station_id: str, city: str, years: list[int], output_dir: str) -> None:
+        def fake_download_isd(
+            station_id: str, city: str, years: list[int], output_dir: str
+        ) -> None:
             captured["station_id"] = station_id
             station_dir = Path(output_dir) / city / f"{station_id}_AUTO"
             station_dir.mkdir(parents=True, exist_ok=True)
             (station_dir / f"{station_id}-2000.gz").write_bytes(gzip.compress(b"ok"))
 
-        def fake_download_nsrdb(city: str, lat: float, lon: float, years: list[int], output_dir: str) -> dict:
+        def fake_download_nsrdb(
+            city: str, lat: float, lon: float, years: list[int], output_dir: str
+        ) -> dict:
             nsrdb_dir = Path(output_dir)
             nsrdb_dir.mkdir(parents=True, exist_ok=True)
             path = nsrdb_dir / "nsrdb_miami_1998-2024.csv"
@@ -280,10 +337,19 @@ class TestEnsurePipelineInputs:
 
         with (
             patch("samy_wgen.pipeline.download_data.select_best_isd_station") as station_mock,
-            patch("samy_wgen.pipeline.download_data._city_meta", return_value={"lat": 25.7617, "lon": -80.1918, "country_iso2": "US",
-                              "cordex_domain": "NAM-22"}),
+            patch(
+                "samy_wgen.pipeline.download_data._city_meta",
+                return_value={
+                    "lat": 25.7617,
+                    "lon": -80.1918,
+                    "country_iso2": "US",
+                    "cordex_domain": "NAM-22",
+                },
+            ),
             patch("samy_wgen.pipeline.download_data.download_isd", side_effect=fake_download_isd),
-            patch("samy_wgen.pipeline.download_data.download_nsrdb", side_effect=fake_download_nsrdb),
+            patch(
+                "samy_wgen.pipeline.download_data.download_nsrdb", side_effect=fake_download_nsrdb
+            ),
         ):
             _ensure_pipeline_inputs(args, data_dir, "Miami")
 
@@ -299,7 +365,9 @@ class TestEnsurePipelineInputs:
 
         captured: dict[str, object] = {}
 
-        def fake_download_cmip6_for_cities(cities, models, experiments, year_range, output_dir, variables=None):
+        def fake_download_cmip6_for_cities(
+            cities, models, experiments, year_range, output_dir, variables=None
+        ):
             captured["cities"] = cities
             captured["models"] = models
             captured["experiments"] = experiments
@@ -319,7 +387,10 @@ class TestEnsurePipelineInputs:
             cmip6_years=None,
         )
 
-        with patch("samy_wgen.pipeline.download_data.download_cmip6_for_cities", side_effect=fake_download_cmip6_for_cities):
+        with patch(
+            "samy_wgen.pipeline.download_data.download_cmip6_for_cities",
+            side_effect=fake_download_cmip6_for_cities,
+        ):
             cmip6_dir = _ensure_batch_cmip6_inputs(args, data_dir, ["Miami", "Los_Angeles"])
 
         assert cmip6_dir == data_dir / "CMIP6"
@@ -355,8 +426,8 @@ class TestEnsurePipelineInputs:
 
         message = str(excinfo.value)
         assert "CMIP6 inputs are incomplete" in message
-        assert "solar" in message
-        assert "1991-2004" in message
+        assert "Incomplete D climate forcing" in message
+        assert "first missing 1991-01-01" in message
 
 
 class TestTrainingCoverageGate:
@@ -368,8 +439,10 @@ class TestTrainingCoverageGate:
         jan = dates[(dates.year == 2012) & (dates.month == 1)]
         for index in (edges, edges.append(jan.repeat(12))):
             with pytest.raises(SystemExit, match="2012"):
-                report_training_coverage(pd.DataFrame({"temp": 20.0}, index=index),
-                                         key="temp", context="test")
+                report_training_coverage(
+                    pd.DataFrame({"temp": 20.0}, index=index), key="temp", context="test"
+                )
+
     def test_exempts_partial_edge_years(self):
         from samy_wgen.pipeline.input_checks import report_training_coverage
 
@@ -405,7 +478,7 @@ class TestTrainingCoverageGate:
     def test_from_csv_loads_date_column(self, tmp_path):
         from samy_wgen.pipeline.input_checks import report_training_coverage_from_csv
 
-        csv_path = tmp_path / "2_isd_solar_lst.csv"
+        csv_path = tmp_path / "observations.csv"
         idx = pd.date_range("2000-01-01", "2000-01-02 23:00", freq="h")
         pd.DataFrame({"temp": 10.0, "GHI": 0.0}, index=idx).rename_axis("DATE").to_csv(csv_path)
 
@@ -415,7 +488,7 @@ class TestTrainingCoverageGate:
     def test_from_csv_fails_on_thin_interior_year(self, tmp_path):
         from samy_wgen.pipeline.input_checks import report_training_coverage_from_csv
 
-        csv_path = tmp_path / "2_isd_solar_lst.csv"
+        csv_path = tmp_path / "observations.csv"
         idx = pd.date_range("2000-01-01", "2003-12-31 23:00", freq="h")
         frame = pd.DataFrame({"temp": 10.0}, index=idx)
         keep = ~((frame.index.year == 2001) & (frame.index.month != 1))
@@ -426,146 +499,36 @@ class TestTrainingCoverageGate:
             report_training_coverage_from_csv(csv_path, context="test")
 
 
-class TestDeterministicArtifacts:
-    def test_stage3_cache_checks_periods_and_input(self, tmp_path, monkeypatch):
-        from samy_wgen.pipeline import run_pipeline, run_rsvar
-
-        calls = []
-
-        def fake_rsvar(output_path, **kwargs):
-            calls.append(kwargs)
-            for path in (output_path, output_path.with_suffix(".csv"),
-                         output_path.with_name("3_rsvar_solar_calibration.csv")):
-                path.write_text("generated")
-
-        monkeypatch.setattr(run_rsvar, "run_and_save_rsvar", fake_rsvar)
-        weather = tmp_path / "2_isd_solar_lst.csv"
-        weather.write_text("original")
-        (tmp_path / "3_rsvar.xlsx").write_text("legacy")
-        (tmp_path / "3_rsvar_solar_calibration.csv").write_text("legacy")
-        kwargs = dict(
-            merged_csv=weather, lat=25.8, longitude=-80.2, city="Miami",
-            baseline_start=1991, baseline_end=2010, forecast_start="2025-01-01",
-            forecast_end="2050-12-31 23:00", out_dir=tmp_path, overwrite=False,
-        )
-        run_pipeline._stage3_rsvar(**kwargs)
-        run_pipeline._stage3_rsvar(**kwargs)
-        run_pipeline._stage3_rsvar(**(kwargs | {"baseline_end": 2012}))
-        run_pipeline._stage3_rsvar(**(kwargs | {"baseline_end": 2012, "forecast_end": "2051-01-01"}))
-        weather.write_text("changed weather")
-        run_pipeline._stage3_rsvar(**(kwargs | {"baseline_end": 2012, "forecast_end": "2051-01-01"}))
-
-        assert [(c["baseline_end"], c["forecast_end"]) for c in calls] == [
-            (2010, "2050-12-31 23:00"), (2012, "2050-12-31 23:00"),
-            (2012, "2051-01-01"), (2012, "2051-01-01"),
-        ]
-
-    def test_stage4_cache_checks_scenario_model_and_climate_files(self, tmp_path, monkeypatch):
-        from samy_wgen.pipeline import run_climate_delta, run_pipeline
-
-        def load_climate(**kwargs):
-            temp = 10 * (kwargs["ssp"] == "ssp585") + (kwargs["gcm"] == "MRI")
-            return pd.DataFrame({"temp": [temp]}, index=pd.DatetimeIndex(["2030-01-01"])), pd.DataFrame(), {}
-
-        climate = tmp_path / "CMIP6" / "Miami"
-        climate.mkdir(parents=True)
-        scenario = climate / "mri_esm2_0_ssp585.csv"
-        source = tmp_path / "rsvar.csv"
-        source.write_text("base")
-        monkeypatch.setattr(run_climate_delta, "load_cmip6_or_cordex6", load_climate)
-        monkeypatch.setattr(run_climate_delta, "compute_mixed_resolution_baseline", lambda *a, **k: {})
-        monkeypatch.setattr(run_climate_delta, "load_rsvar_output", lambda _path: (pd.DataFrame(), {}))
-
-        calls = []
-
-        def apply_delta(_rsvar, daily, _monthly, **kwargs):
-            calls.append(daily["temp"].iloc[0])
-            output = daily.copy()
-            output.attrs["solar_monthly_energy"] = pd.DataFrame({"energy": [1.0]})
-            return output, {}
-
-        monkeypatch.setattr(run_climate_delta, "apply_mixed_resolution_climate_delta", apply_delta)
-        kwargs = dict(
-            rsvar_xlsx=source, cmip6_dir=climate.parent, city="Miami",
-            ssp="ssp245", lat=25.8, longitude=-80.2, baseline_start=1991,
-            baseline_end=2010, out_dir=tmp_path, overwrite=False,
-        )
-        assert run_pipeline._stage4_climate_delta(**kwargs)["temp"].iloc[0] == 0
-        assert run_pipeline._stage4_climate_delta(**kwargs)["temp"].iloc[0] == 0
-        assert run_pipeline._stage4_climate_delta(**(kwargs | {"ssp": "ssp585"}))["temp"].iloc[0] == 10
-        changed_model = kwargs | {"ssp": "ssp585", "gcm": "MRI"}
-        assert run_pipeline._stage4_climate_delta(**changed_model)["temp"].iloc[0] == 11
-        scenario.write_text("new climate input")
-        run_pipeline._stage4_climate_delta(**changed_model)
-
-        assert calls == [0, 10, 11, 11]
-
-    def test_stage4_uses_mixed_resolution_inputs(self, tmp_path, monkeypatch):
-        from samy_wgen.pipeline import run_climate_delta, run_pipeline
-
-        index = pd.DatetimeIndex(["1991-01-01"])
-        daily_df = pd.DataFrame({"tas": [280.0], "ps": [101000.0]}, index=index)
-        monthly_df = pd.DataFrame({"sfcWind": [2.0]}, index=index)
-        captured: dict[str, object] = {}
-
-        monkeypatch.setattr(
-            run_climate_delta,
-            "load_cmip6_or_cordex6",
-            lambda **_kwargs: (daily_df, monthly_df, {"model_name": "CNRM-ESM2-1"}),
-        )
-        monkeypatch.setattr(run_climate_delta, "load_rsvar_output", lambda _path: (pd.DataFrame(index=index), {}))
-
-        def fake_baseline(daily, monthly, *_args, **_kwargs):
-            captured["daily"] = daily
-            captured["monthly"] = monthly
-            return {"tas_C": {"resolution": "daily"}}
-
-        monkeypatch.setattr(run_climate_delta, "compute_mixed_resolution_baseline", fake_baseline)
-        monkeypatch.setattr(
-            run_climate_delta,
-            "apply_mixed_resolution_climate_delta",
-            lambda _rsvar, daily, monthly, **_kwargs: (daily.assign(temp=20.0), {}),
-        )
-
-        result = run_pipeline._stage4_climate_delta(
-            rsvar_xlsx=tmp_path / "3_rsvar.xlsx",
-            cmip6_dir=tmp_path / "CMIP6",
-            city="Beijing",
-            ssp="ssp245",
-            lat=39.9,
-            longitude=116.4,
-            baseline_start=1991,
-            baseline_end=2010,
-            out_dir=tmp_path,
-            overwrite=True,
-        )
-
-        assert captured["daily"] is daily_df
-        assert captured["monthly"] is monthly_df
-        assert "temp" in result.columns
-
+class TestWeatherArtifacts:
     def test_output_historical_epw_skips_incomplete_year(self, tmp_path, capsys):
-        from samy_wgen.pipeline.run_pipeline import _output_historical_epw
+        from samy_wgen.pipeline.weather_output import _output_historical_epw
 
-        merged_csv = tmp_path / "2_isd_solar_lst.csv"
+        merged_csv = tmp_path / "observations.csv"
         df = pd.DataFrame(
-            {"DATE": pd.date_range("1999-01-01", periods=24, freq="h"), "temp": [1.0] * 24, "dewpoint": [0.0] * 24}
+            {
+                "DATE": pd.date_range("1999-01-01", periods=24, freq="h"),
+                "temp": [1.0] * 24,
+                "dewpoint": [0.0] * 24,
+            }
         )
         df.to_csv(merged_csv, index=False)
 
-        assert _output_historical_epw(
-            merged_csv=merged_csv,
-            city="Miami",
-            meta={"lat": 1.0, "lon": 2.0, "tz": -5.0, "country": "US", "elevation_m": 0.0},
-            out_dir=tmp_path,
-            overwrite=True,
-        ) is None
+        assert (
+            _output_historical_epw(
+                merged_csv=merged_csv,
+                city="Miami",
+                meta={"lat": 1.0, "lon": 2.0, "tz": -5.0, "country": "US", "elevation_m": 0.0},
+                out_dir=tmp_path,
+                overwrite=True,
+            )
+            is None
+        )
         assert "no complete historical year" in capsys.readouterr().out
 
     def test_output_ddy_files_uses_expected_period_slices(self, tmp_path):
-        from samy_wgen.pipeline.run_pipeline import _output_ddy_files
+        from samy_wgen.pipeline.weather_output import _output_ddy_files
 
-        merged_csv = tmp_path / "2_isd_solar_lst.csv"
+        merged_csv = tmp_path / "observations.csv"
         historical = pd.DataFrame(
             {
                 "DATE": pd.date_range("1991-01-01", "2010-12-31 23:00:00", freq="h"),
@@ -633,3 +596,116 @@ class TestEPWHumidityFallback:
         first_row = out_path.read_text().splitlines()[8].split(",")
         assert float(first_row[7]) == pytest.approx(20.0, abs=0.2)
         assert 50.0 < float(first_row[8]) < 60.0
+
+
+def test_samy_run_only_accepts_single_path_generation():
+    from samy_wgen.pipeline.run_pipeline import _build_parser
+
+    parser = _build_parser()
+    args = parser.parse_args(["--city", "Miami", "--seed", "9"])
+    assert args.seed == 9
+    for flag in ("--mode", "--members", "--regime-mode", "--rsvar-input"):
+        with pytest.raises(SystemExit):
+            parser.parse_args(["--city", "Miami", flag, "1"])
+
+
+def test_download_window_matches_transfer_and_caps_at_2100():
+    from samy_wgen.pipeline.run_pipeline import _build_parser, _cmip6_download_range
+
+    for year, expected in [(2025, 2034), (2099, 2100)]:
+        args = _build_parser().parse_args(["--city", "Miami", "--end", str(year)])
+        assert _cmip6_download_range(args) == (1991, expected)
+
+
+def test_raw_merge_preserves_missing_rows_and_fractional_time(tmp_path):
+    from samy_wgen.pipeline.observation_inputs import _merge_solar
+
+    dates = pd.date_range("2000-01-01 00:30", periods=8784, freq="h")
+    isd = pd.DataFrame({"temp": 24.0}, index=dates.delete(100))
+    solar = pd.DataFrame({"GHI": 5.0, "DNI": 2.0, "DHI": 4.0}, index=dates.delete(90))
+    path = tmp_path / "solar.csv"
+    solar.to_csv(path, index_label="DATE")
+    merged = _merge_solar(isd, path, tmp_path, True, baseline=(2000, 2000))
+    frame = pd.read_csv(merged, parse_dates=["DATE"], index_col="DATE")
+    assert frame.index.equals(dates)
+    assert pd.isna(frame.temp.iloc[100])
+    assert pd.isna(frame.GHI.iloc[90])
+    assert frame.GHI.iloc[91] == 5
+
+
+def test_fit_cache_uses_observations_site_and_baseline(tmp_path, monkeypatch):
+    from samy_wgen.pipeline import run_pipeline
+
+    frame = pd.DataFrame(
+        {"DATE": pd.date_range("2000-01-01", "2002-12-31", freq="D"), "temp": 25.0}
+    )
+    source = tmp_path / "prepared.csv"
+    frame.to_csv(source, index=False)
+    calls = []
+
+    def fit(data, site):
+        calls.append((data.index.year.max(), site.stream_id, data.temp.iloc[0]))
+
+    def save(path, model, *, include_reference, observations_sha256):
+        assert include_reference
+        path.write_text(observations_sha256)
+
+    monkeypatch.setattr(run_pipeline, "fit_weather", fit)
+    monkeypatch.setattr(run_pipeline, "save_model", save)
+
+    def run(end=2001, stream_id=1):
+        site = run_pipeline.Site(25.7, -80.2, 2.0, stream_id, "Miami")
+        return run_pipeline._fit_archive(source, site, (2000, end), tmp_path, False)
+
+    run()
+    run()
+    run(2002)
+    run(2002, 2)
+    frame.loc[0, "temp"] = 27.0
+    frame.to_csv(source, index=False)
+    run(2002, 2)
+    assert calls == [(2001, 1, 25), (2002, 1, 25), (2002, 2, 25), (2002, 2, 27)]
+
+
+def test_project_reuses_only_matching_seed_scenario_and_climate_files(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from samy_wgen.pipeline import run_pipeline
+
+    calls = []
+    archive = tmp_path / "archive.npz"
+    archive.write_bytes(b"fit")
+    site = run_pipeline.Site(25.7, -80.2, 2.0, 1, "Miami")
+    model = SimpleNamespace(
+        dynamics=SimpleNamespace(site=site),
+        baseline=(1991, 2010),
+        generate=lambda start, end, seed: seed,
+    )
+    reference = SimpleNamespace(project=lambda seed, forcing: calls.append((seed, forcing)))
+
+    def write_weather(*args, **kwargs):
+        out = tmp_path / "weather.csv"
+        out.write_text("weather")
+        return [out]
+
+    monkeypatch.setattr(run_pipeline, "load_model", lambda path: (model, reference))
+    monkeypatch.setattr(run_pipeline, "load_forcing", lambda root, city, ssp, gcm: ssp)
+    monkeypatch.setattr(run_pipeline, "write_weather", write_weather)
+    (tmp_path / "Miami").mkdir()
+    for ssp in ("ssp245", "ssp585"):
+        for path in run_pipeline.forcing_files(tmp_path, "Miami", ssp, "MPI"):
+            path.write_text("climate")
+
+    def project(seed=42, ssp="ssp245"):
+        args = run_pipeline._build_parser().parse_args(
+            ["--city", "Miami", "--seed", str(seed), "--ssp", ssp]
+        )
+        args.epw_years = [2030]
+        run_pipeline._project(args, "Miami", tmp_path, tmp_path, archive, None, {})
+
+    project()
+    project()
+    project(43)
+    project(43, "ssp585")
+    path.write_text("updated")
+    project(43, "ssp585")
+    assert calls == [(42, "ssp245"), (43, "ssp245"), (43, "ssp585"), (43, "ssp585")]

@@ -1,11 +1,11 @@
-"""Offline tests of solar time bases, physical closure, and Stage 2 input."""
+"""Offline tests of solar time bases, physical closure, and observation alignment."""
 
 import numpy as np
 import pandas as pd
 import pytest
 import xarray as xr
 
-from samy_wgen.pipeline.run_pipeline import _stage2_merge_nsrdb
+from samy_wgen.pipeline.observation_inputs import _merge_solar
 from samy_wgen.utils.solar_calibration import _cos_zenith, calibrate_era5_land_solar
 
 
@@ -122,7 +122,7 @@ def test_long_records_without_zenith_use_daylight_not_filenames(tmp_path):
                                   utc_offset_hours=OFFSET)
 
 
-def test_stage2_consumes_calibrated_date_csv(tmp_path):
+def test_merge_consumes_calibrated_date_csv(tmp_path):
     era, paths, _, _ = _make_inputs(tmp_path)
     solar = calibrate_era5_land_solar(
         era, paths["utc"], latitude=LAT, longitude=LON, utc_offset_hours=OFFSET,
@@ -132,7 +132,7 @@ def test_stage2_consumes_calibrated_date_csv(tmp_path):
     isd = pd.DataFrame({"temp": 10.0, "dewpoint": 5.0}, index=solar.index)
     out_dir = tmp_path / "output"
     out_dir.mkdir()
-    output = _stage2_merge_nsrdb(isd, solar_path, out_dir, overwrite=True)
+    output = _merge_solar(isd, solar_path, out_dir, overwrite=True)
     merged = pd.read_csv(output, parse_dates=["DATE"]).set_index("DATE")
     assert len(merged) == len(solar)
     assert {"temp", "dewpoint", "GHI", "DNI", "DHI"} <= set(merged.columns)
@@ -142,7 +142,25 @@ def test_stage2_consumes_calibrated_date_csv(tmp_path):
     # The existing Year/Month/Day/Hour NSRDB contract still works.
     legacy_dir = tmp_path / "legacy_output"
     legacy_dir.mkdir()
-    legacy_output = _stage2_merge_nsrdb(isd, paths["lst"], legacy_dir, overwrite=True)
+    legacy_output = _merge_solar(isd, paths["lst"], legacy_dir, overwrite=True)
     legacy = pd.read_csv(legacy_output)
     assert {"DATE", "temp", "GHI", "DNI", "DHI"} <= set(legacy.columns)
     assert len(legacy) > 100
+
+
+def test_negative_radiation_remains_invalid_for_training(tmp_path):
+    from samy_wgen.utils.solar_latent import encode_solar
+
+    era, paths, utc, _ = _make_inputs(tmp_path)
+    with xr.open_dataset(era) as source:
+        modified = source.load()
+    modified["ssrd"][0] = -1.0
+    modified.to_netcdf(tmp_path / "negative.nc")
+    aligned = calibrate_era5_land_solar(
+        tmp_path / "negative.nc", paths["utc"], latitude=LAT, longitude=LON,
+        utc_offset_hours=OFFSET, nsrdb_time_basis="utc",
+    )
+    assert aligned.index[0] == utc[0].tz_localize(None) + pd.Timedelta(hours=OFFSET)
+    assert aligned.GHI.iloc[0] < 0
+    encoded, _ = encode_solar(aligned, LAT, LON)
+    assert encoded.iloc[0].isna().all()

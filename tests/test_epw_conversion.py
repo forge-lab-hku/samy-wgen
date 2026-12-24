@@ -5,9 +5,10 @@ import pandas as pd
 import pytest
 
 from samy_wgen.pipeline.gen_samy import _write_epw_for_year
-from samy_wgen.pipeline.run_pipeline import (
-    _output_epw, _output_historical_epw, _station_elevation,
+from samy_wgen.pipeline.weather_output import (
+    _output_epw, _output_historical_epw,
 )
+from samy_wgen.pipeline.observation_inputs import _station_elevation
 from samy_wgen.utils.create_epw_ddy import convert_tmy_to_epw, get_timezone_offset
 
 
@@ -135,3 +136,21 @@ def test_cli_elevation_comes_from_selected_isd_station(tmp_path):
 
 def test_epw_timezone_uses_standard_time_in_southern_hemisphere():
     assert get_timezone_offset(-33.87, 151.2) == 10.0  # Sydney, not summer DST
+
+
+def test_fractional_offset_epw_preserves_local_hour_order(tmp_path):
+    index = pd.date_range("2024-01-01 00:30", "2024-12-31 23:30", freq="h")
+    weather = _weather(index)
+    weather["temp"] = index.hour.astype(float)
+    out = tmp_path / "local.epw"
+    _write_epw_for_year(weather, 2024, out, tz=5.5)
+    lines = out.read_text().splitlines()[8:]
+    assert len(lines) == 8760
+    for line, hour in zip(lines[:24], range(24)):
+        fields = line.split(",")
+        assert int(fields[3]) == hour + 1
+        assert float(fields[6]) == hour
+    with pytest.raises(ValueError, match="missing hourly temperature"):
+        _write_epw_for_year(weather.drop(index[2]), 2024, out, tz=5.5)
+    with pytest.raises(ValueError, match="missing hourly temperature"):
+        _write_epw_for_year(weather, 2024, out, tz=5)
