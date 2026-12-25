@@ -5,7 +5,6 @@
 - Replaced the weather model, training preparation and climate transfer in `samy-run`. Each city produces one seeded hourly sequence.
 - Consolidated generation commands into `samy-run`. The fitted archive now stores the daily and hourly regressions, site metadata and climate reference. Prior spreadsheets and generation commands are incompatible.
 - Added centered CMIP6 coverage checks, training-period solar calibration and fractional-hour EPW coverage.
-- Added seasonal dewpoint-latent re-standardisation to correct the daily/hourly regression variance drift (hourly layer by default). The model archive schema is now 3; older archives are rejected.
 
 ## [0.2.0]
 

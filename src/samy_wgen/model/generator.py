@@ -10,10 +10,9 @@ from samy_wgen.utils.calculate_weather_var import calc_RH_from_dewpoint
 from samy_wgen.utils.pressure import station_pressure_pa
 from samy_wgen.utils.solar_latent import _solve_shift, solar_geometry
 
-from .climatology import Climatology, DewpointNorm, lookup
+from .climatology import Climatology, lookup
 from .config import DEFAULTS
 from .daily import fit_daily, simulate_daily
-from .dewpoint_norm import estimate_dewpoint_norm
 from .diagnostics import qa_report
 from .hourly import fit_hourly, simulate_hourly
 from .observations import Site, hourly_index, prepare_observations
@@ -57,7 +56,6 @@ class Dynamics:
     regimes: Regimes
     daily: Regression
     hourly: Regression
-    dewpoint_norm: DewpointNorm | None = None
 
     def simulate(
         self, index: pd.DatetimeIndex, seed: int
@@ -70,7 +68,7 @@ class Dynamics:
         geometry = solar_geometry(full, self.site.latitude, self.site.longitude)
         streams = [np.random.default_rng([seed, self.site.stream_id, year, j]) for j in range(6)]
         states, daily = simulate_daily(
-            self.regimes, self.daily, self.daily_climate, full[::24], streams, self.dewpoint_norm
+            self.regimes, self.daily, self.daily_climate, full[::24], streams
         )
         draws = (
             streams[3].normal(size=(len(full), 6)),
@@ -87,7 +85,6 @@ class Dynamics:
             draws,
             self.hourly_climate,
             full,
-            self.dewpoint_norm,
         )
         raw = mu[-n:] + sd[-n:] * z[-n:]
         # Temperature and dewpoint are latent here; the linear columns 0 and 3
@@ -150,8 +147,6 @@ def fit_weather(
     *,
     max_gap_hours: int = DEFAULTS.max_gap_hours,
     debug: bool = False,
-    normalize_dewpoint: bool = True,
-    dewpoint_norm_mode: str = "hourly",
 ) -> FittedWeather:
     """Fit training-only climatology, temperature regimes and daily/hourly regressions.
 
@@ -159,13 +154,6 @@ def fit_weather(
     ``diagnostics["qa"]`` (per-season latent spread, ``max |z|`` and physical
     quantile exceedance).  Otherwise ``qa`` is ``None`` and the extra work is
     skipped.
-
-    ``normalize_dewpoint`` enables the seasonal re-standardisation of the
-    simulated dewpoint latent (see :mod:`samy_wgen.model.dewpoint_norm`).
-    ``dewpoint_norm_mode`` selects ``"hourly"`` (default: hourly latent only,
-    leaving the daily driver and thus the temperature equations untouched) or
-    ``"both"`` (also re-standardises the daily latent, at a small temperature
-    accuracy cost).
     """
     data = prepare_observations(observations, site, max_gap_hours)
     index = observations.index
@@ -184,15 +172,7 @@ def fit_weather(
         index,
         data.cos_zenith,
     )
-    dewpoint_norm = (
-        estimate_dewpoint_norm(
-            site, regimes, daily, hourly, data.daily, data.hourly, index[0].minute,
-            mode=dewpoint_norm_mode,
-        )
-        if normalize_dewpoint
-        else None
-    )
-    dynamics = Dynamics(site, data.daily, data.hourly, regimes, daily, hourly, dewpoint_norm)
+    dynamics = Dynamics(site, data.daily, data.hourly, regimes, daily, hourly)
     raw, z, _, geometry = dynamics.simulate(index, seed=DEFAULTS.calibration_seed)
     shifts = _solar_shifts(raw, geometry, index.month.to_numpy(), data.solar_targets)
     return FittedWeather(

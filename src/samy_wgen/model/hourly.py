@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 from scipy.special import log_ndtr, ndtri_exp
 
-from .climatology import Climatology, DewpointNorm, calendar, pit_forward_scalar, pit_inverse_scalar
+from .climatology import Climatology, pit_forward_scalar, pit_inverse_scalar
 from .regimes import Regimes
 from .regression import Regression, consecutive_pairs, covariance, stability, truncated_regression
 
@@ -179,7 +179,6 @@ def simulate_hourly(
     draws: tuple[np.ndarray, np.ndarray, np.ndarray],
     climate: Climatology,
     index: pd.DatetimeIndex,
-    norm: DewpointNorm | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Use a bounded wind state and a solar proxy during darkness."""
     drivers = daily_drivers(daily)
@@ -204,13 +203,6 @@ def simulate_hourly(
     mu3 = mu[:, 3]
     sd3 = sd[:, 3]
     dark = cos <= 0.0
-    if norm is not None:
-        day, _ = calendar(index)
-        norm_mu = norm.hourly_mu[day, index.hour.to_numpy()]
-        norm_sigma = norm.hourly_sigma[day, index.hour.to_numpy()]
-        upper_stored = np.empty(n)
-    else:
-        upper_stored = None
 
     for i in range(n):
         s = int(states[i // 24])
@@ -231,18 +223,9 @@ def simulate_hourly(
         proposal[i] = prop
         if prop < 0.0:
             zi[2] = floor[i]
-        if norm is not None:
-            upper_stored[i] = upper
         z[i] = zi
         prev = zi
 
-    if norm is not None:
-        # Re-standardise at the output and clamp to the unit-normal saturation
-        # bound.  Doing this after the recursion (instead of scaling the
-        # truncation bound in-loop) leaves the temperature and the other
-        # equations untouched: the dewpoint innovation ``e[1]`` couples back into
-        # temperature through ``L[0, 1]`` only when the bound is changed in-loop.
-        z[:, 3] = np.minimum((z[:, 3] - norm_mu) / norm_sigma, upper_stored)
     if not np.isfinite(z).all() or not np.isfinite(proposal).all():
         raise ValueError("Non-finite hourly weather state")
     return z, proposal

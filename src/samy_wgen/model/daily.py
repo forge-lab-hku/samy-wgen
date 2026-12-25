@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 from scipy.special import log_ndtr, ndtri_exp
 
-from .climatology import Climatology, DewpointNorm, annual_phase, calendar
+from .climatology import Climatology, annual_phase, calendar
 from .regimes import Regimes
 from .regression import Regression, consecutive_pairs, covariance, stability, truncated_regression
 
@@ -119,7 +119,6 @@ def simulate_daily(
     climate: Climatology,
     days_ix: pd.DatetimeIndex,
     streams: list[np.random.Generator],
-    norm: DewpointNorm | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Draw a single continuous sequence, conditioning dewpoint on temperature."""
     n = len(days_ix)
@@ -147,9 +146,4 @@ def simulate_daily(
     out[:, 0] = x
     if not np.isfinite(out).all() or np.any(out[:, 1] > upper_all + 1e-7):
         raise ValueError("Invalid daily anomaly or supersaturated dewpoint")
-    if norm is not None:
-        # Re-standardise at the output and clamp to the unit-normal saturation
-        # bound so the constraint Td <= T is preserved without touching the
-        # autoregressive feedback (which keeps the other equations unchanged).
-        out[:, 1] = np.minimum(norm.standardize_daily(out[:, 1], doy_arr), upper_all)
     return states, out
