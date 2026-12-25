@@ -1,0 +1,56 @@
+{
+  "version": 2,
+  "scorer": "3907bd180a41a56d5044c6720f466ea7c96cb200",
+  "training": [
+    1991,
+    2010
+  ],
+  "windows": {
+    "development": [
+      2011,
+      2020
+    ],
+    "independent": [
+      2021,
+      2024
+    ]
+  },
+  "gcm": "MPI-ESM1-2-LR",
+  "scenario": "ssp245",
+  "cities": [
+    "Niamey",
+    "Madrid",
+    "Los_Angeles",
+    "Montreal",
+    "Miami",
+    "Phoenix",
+    "Ahmedabad",
+    "Bangkok",
+    "Beijing",
+    "Buenos_Aires",
+    "Cairo",
+    "Hong_Kong",
+    "Munich",
+    "Paris",
+    "Singapore",
+    "Stockholm",
+    "Toronto",
+    "Vancouver"
+  ],
+  "gap_hours": {
+    "default": 6,
+    "Madrid": 12
+  },
+  "near_saturation_K": 0.5,
+  "seed": 42,
+  "default_cities": [
+    "Phoenix",
+    "Miami",
+    "Montreal",
+    "Beijing",
+    "Buenos_Aires",
+    "Niamey",
+    "Madrid",
+    "Singapore"
+  ]
+}

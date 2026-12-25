@@ -76,3 +76,9 @@ samy-run --city Miami --model output/Miami/weather_model.npz --ssp ssp585 \
 ```
 
 Each completed run writes `weather.csv`, `run.json`, selected yearly EPW files and design days for available periods. Use separate output directories to retain multiple runs. The fitted archive is independent of the projection, forecast period and weather seed. See [CLI options](docs/cli/run.rst) and [output conventions](docs/workflow/output.rst).
+
+## Historical validation
+
+Run `python validation/historical/run.py` for eight cities or add `--all` for 18.
+The [protocol](docs/historical_validation.md) uses one seed and scores full
+projections for 2011–2020 and 2021–2024.
