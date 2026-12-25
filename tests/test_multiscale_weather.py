@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 from samy_wgen.model import Site, fit_weather
-from samy_wgen.model.climatology import QuantileTransform, lookup
+from samy_wgen.model.climatology import DewpointNorm, QuantileTransform, lookup
 from samy_wgen.model.hourly import _hourly_coefficients, _hourly_stability, daily_drivers
 from samy_wgen.model.observations import _screen, hourly_index, prepare_observations
 from samy_wgen.model.regimes import Regimes, _segments
@@ -13,6 +13,21 @@ from samy_wgen.pipeline.weather_model import load_model, save_model
 from samy_wgen.utils.solar_latent import solar_geometry
 
 SITE = Site(25.76, -80.19, 2, 17)
+
+
+def test_dewpoint_norm_standardizes_daily_and_hourly():
+    norm = DewpointNorm(
+        np.array([0.0, 1.0]),
+        np.array([1.0, 2.0]),
+        np.zeros((2, 2)),
+        np.ones((2, 2)),
+    )
+    z = np.array([0.0, 1.0, 2.0, 3.0])
+    day = np.array([0, 1, 0, 1])
+    # day 0: mu=0 sigma=1 -> unchanged; day 1: mu=1 sigma=2 -> (z-1)/2
+    np.testing.assert_allclose(norm.standardize_daily(z, day), [0.0, 0.0, 2.0, 1.0])
+    hour = np.array([0, 1, 0, 1])
+    np.testing.assert_allclose(norm.standardize_hourly(z, day, hour), z)
 
 
 def test_lookup_interpolates_leap_day_and_transform_roundtrip():
@@ -110,10 +125,20 @@ def _observations():
 @pytest.mark.slow
 def test_fit_and_reload_from_hourly_observations(tmp_path):
     model = fit_weather(_observations(), SITE)
+    norm = model.dynamics.dewpoint_norm
+    assert norm is not None
+    assert norm.daily_mu.shape == (365,) and norm.daily_sigma.shape == (365,)
+    assert norm.hourly_mu.shape == (365, 24) and norm.hourly_sigma.shape == (365, 24)
+    # Default "hourly" mode leaves the daily driver untouched (identity stats).
+    np.testing.assert_allclose(norm.daily_mu, 0.0)
+    np.testing.assert_allclose(norm.daily_sigma, 1.0)
+    assert (norm.hourly_sigma >= 1.0 - 1e-9).all()  # asymmetric: only scale down
     path = tmp_path / "model.npz"
     save_model(path, model)
     restored, reference = load_model(path)
     assert reference is None
+    np.testing.assert_array_equal(restored.dynamics.dewpoint_norm.daily_mu, norm.daily_mu)
+    np.testing.assert_array_equal(restored.dynamics.dewpoint_norm.hourly_sigma, norm.hourly_sigma)
     first = model.generate(2024, 2024, seed=42)
     pd.testing.assert_frame_equal(first, restored.generate(2024, 2024, seed=42))
     assert not first.equals(restored.generate(2024, 2024, seed=43))
@@ -153,5 +178,12 @@ def test_model_schema_checked_before_loading_parameters(tmp_path):
 def test_legacy_schema_1_archive_is_rejected(tmp_path):
     path = tmp_path / "legacy.npz"
     np.savez(path, metadata='{"format":"multiscale-weather","schema":1}')
+    with pytest.raises(ValueError, match="Unsupported weather model"):
+        load_model(path)
+
+
+def test_pre_norm_schema_2_archive_is_rejected(tmp_path):
+    path = tmp_path / "schema2.npz"
+    np.savez(path, metadata='{"format":"multiscale-weather","schema":2}')
     with pytest.raises(ValueError, match="Unsupported weather model"):
         load_model(path)

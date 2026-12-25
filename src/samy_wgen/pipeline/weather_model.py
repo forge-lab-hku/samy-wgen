@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from samy_wgen.model import ClimateReference, FittedWeather, Site
-from samy_wgen.model.climatology import Climatology, QuantileTransform
+from samy_wgen.model.climatology import Climatology, DewpointNorm, QuantileTransform
 from samy_wgen.model.generator import Dynamics
 from samy_wgen.model.regimes import Regimes
 from samy_wgen.model.regression import Regression
@@ -24,7 +24,7 @@ def save_model(
     dynamics = model.dynamics
     metadata = dict(
         format="multiscale-weather",
-        schema=2,
+        schema=3,
         observations_sha256=observations_sha256,
         site=asdict(dynamics.site),
         baseline=model.baseline,
@@ -46,6 +46,12 @@ def save_model(
         arrays[f"{name}_dewpoint_nodes"] = climate.dewpoint.nodes
         arrays[f"{name}_dewpoint_slopes"] = climate.dewpoint.slopes
         arrays[f"{name}_dewpoint_column"] = np.array(climate.dewpoint_column)
+    norm = dynamics.dewpoint_norm
+    if norm is not None:
+        arrays["dewpoint_norm_daily_mu"] = norm.daily_mu
+        arrays["dewpoint_norm_daily_sigma"] = norm.daily_sigma
+        arrays["dewpoint_norm_hourly_mu"] = norm.hourly_mu
+        arrays["dewpoint_norm_hourly_sigma"] = norm.hourly_sigma
     if include_reference:
         reference = ClimateReference.from_model(model)
         arrays["toa_cap"] = reference.toa_cap
@@ -60,7 +66,7 @@ def load_model(path: Path) -> tuple[FittedWeather, ClimateReference | None]:
     """Load a model without loading raw observations or executable Python objects."""
     with np.load(path, allow_pickle=False) as archive:
         meta = json.loads(str(archive["metadata"]))
-        if meta.get("format") != "multiscale-weather" or meta.get("schema") != 2:
+        if meta.get("format") != "multiscale-weather" or meta.get("schema") != 3:
             raise ValueError("Unsupported weather model archive")
         arrays = {k: archive[k] for k in archive.files if k != "metadata"}
     if any(not np.isfinite(a).all() for a in arrays.values()):
@@ -84,6 +90,14 @@ def load_model(path: Path) -> tuple[FittedWeather, ClimateReference | None]:
         return Regression(arrays[f"{name}_coefficients"], arrays[f"{name}_cholesky"])
 
     site = Site(**meta["site"])
+    norm = None
+    if "dewpoint_norm_daily_mu" in arrays:
+        norm = DewpointNorm(
+            arrays["dewpoint_norm_daily_mu"],
+            arrays["dewpoint_norm_daily_sigma"],
+            arrays["dewpoint_norm_hourly_mu"],
+            arrays["dewpoint_norm_hourly_sigma"],
+        )
     dynamics = Dynamics(
         site,
         climate("daily"),
@@ -91,6 +105,7 @@ def load_model(path: Path) -> tuple[FittedWeather, ClimateReference | None]:
         Regimes(**group("regimes_")),
         regression("daily"),
         regression("hourly"),
+        norm,
     )
     model = FittedWeather(
         dynamics,

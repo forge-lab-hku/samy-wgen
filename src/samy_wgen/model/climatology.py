@@ -255,3 +255,29 @@ class Climatology:
             temperature - lookup(self.mean[:, :, col : col + 1], index).ravel()
         ) / lookup(self.std[:, :, col : col + 1], index).ravel()
         return self.dewpoint.forward(z_td, index)
+
+
+@dataclass(frozen=True)
+class DewpointNorm:
+    """Seasonal statistics that re-standardise the simulated dewpoint latent.
+
+    The daily and hourly regressions drift the dewpoint latent away from the
+    unit-normal target established by the C1 marginal transform.  Standardising
+    the model output cell by cell, ``(z - mu) / sigma``, restores zero mean and
+    unit variance per seasonal cell.  ``sigma`` is floored at one so that only
+    over-dispersed cells are scaled down and under-dispersed cells are left
+    untouched (asymmetric), which avoids creating new extremes.
+    """
+
+    daily_mu: np.ndarray  # (365,) seasonal daily mean
+    daily_sigma: np.ndarray  # (365,) seasonal daily scale, >= 1
+    hourly_mu: np.ndarray  # (365, 24) seasonal diurnal mean
+    hourly_sigma: np.ndarray  # (365, 24) seasonal diurnal scale, >= 1
+
+    def standardize_daily(self, z: np.ndarray, day: np.ndarray) -> np.ndarray:
+        return (z - self.daily_mu[day]) / self.daily_sigma[day]
+
+    def standardize_hourly(
+        self, z: np.ndarray, day: np.ndarray, hour: np.ndarray
+    ) -> np.ndarray:
+        return (z - self.hourly_mu[day, hour]) / self.hourly_sigma[day, hour]
